@@ -1,0 +1,1339 @@
+```html
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M-KOBA Nyambono (NYASECO) | 2026/2027</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                    colors: {
+                        navy: { 950: '#061121', 900: '#0b1f3a', 800: '#102a4e', 700: '#173968', 600: '#204d8b' },
+                        gold: { 600: '#b8860b', 500: '#d4a017', 400: '#e6b830', 100: '#fbf3d5' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; }
+        .hidden { display: none !important; }
+        .fade-in { animation: fadeIn 0.25s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        @media print {
+            body * { visibility: hidden; }
+            #printArea, #printArea * { visibility: visible; }
+            #printArea { position: fixed; inset: 0; background: #fff; padding: 24px; z-index: 9999; }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- TOAST NOTIFICATIONS -->
+    <div id="toastBox" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none no-print"></div>
+
+    <!-- PRINTABLE RECEIPT / REPORT MODAL -->
+    <div id="receiptModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 fade-in">
+            <div id="printArea" class="p-6 space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-200 pb-4">
+                    <div class="flex items-center gap-3">
+                        <div class="w-12 h-12 rounded-full border-2 border-gold-500 overflow-hidden bg-white p-0.5 shrink-0" data-logo></div>
+                        <div>
+                            <h3 id="modalDocTitle" class="font-extrabold text-navy-900 text-base">Risiti ya Malipo</h3>
+                            <p class="text-[11px] text-slate-500">M-KOBA Nyambono (NYASECO) • 2026/2027</p>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full bg-gold-100 text-navy-900 text-[10px] font-extrabold">2026/2027</span>
+                </div>
+                <div id="modalDocBody" class="space-y-2 text-sm text-slate-700 max-h-[60vh] overflow-y-auto"></div>
+                <div class="pt-3 border-t border-dashed border-slate-300 text-[11px] text-slate-500 flex justify-between">
+                    <span>Imetolewa: <strong id="modalDocTime"></strong></span>
+                    <span>NYASECO • M-KOBA</span>
+                </div>
+            </div>
+            <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-end gap-2 no-print">
+                <a id="modalWhatsappBtn" href="#" target="_blank" rel="noopener" class="hidden px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">Tuma WhatsApp</a>
+                <button type="button" id="printDocBtn" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-700 text-white text-xs font-bold transition">Chapisha / PDF</button>
+                <button type="button" id="closeModalBtn" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition">Funga</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 1. LOGIN SCREEN ==================== -->
+    <section id="loginScreen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-navy-950 via-navy-900 to-navy-700">
+        <div class="w-full max-w-md space-y-5 fade-in">
+            <div class="text-center space-y-2">
+                <div class="w-24 h-24 mx-auto rounded-full bg-white p-1 shadow-2xl border-2 border-gold-500 overflow-hidden flex items-center justify-center" data-logo></div>
+                <h1 class="text-3xl font-extrabold text-white tracking-tight">M-KOBA <span class="text-gold-400">Nyambono</span></h1>
+                <p class="text-blue-100 text-sm font-medium">NYASECO • Mzunguko wa 2026/2027</p>
+                <span class="inline-block px-3 py-1 rounded-full bg-white/10 text-gold-400 text-[11px] font-bold border border-white/15">
+                    Hifadhi Salama ya Kifaa (localStorage)
+                </span>
+            </div>
+
+            <div class="bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200">
+                <div class="grid grid-cols-2 p-1.5 bg-slate-100 gap-1 border-b border-slate-200">
+                    <button type="button" id="tabMemberBtn" class="py-2.5 rounded-2xl text-sm font-bold bg-white text-navy-900 shadow-sm transition">
+                        Mwanachama
+                    </button>
+                    <button type="button" id="tabLeaderBtn" class="py-2.5 rounded-2xl text-sm font-bold text-slate-500 hover:text-slate-800 transition">
+                        Kiongozi
+                    </button>
+                </div>
+
+                <!-- Member Login Form -->
+                <form id="memberLoginForm" class="p-6 space-y-4">
+                    <div>
+                        <label for="memberSelect" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Chagua Member ID / Jina</label>
+                        <select id="memberSelect" required class="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-slate-50 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-900"></select>
+                    </div>
+                    <div>
+                        <label for="memberPinInput" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Namba ya Siri (PIN)</label>
+                        <input id="memberPinInput" type="password" inputmode="numeric" maxlength="8" required placeholder="Ingiza PIN yako" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-navy-900">
+                        <p class="text-[11px] text-slate-500 mt-1.5">PIN ya awali kwa wanachama wote ni <strong class="text-navy-900">1234</strong>.</p>
+                    </div>
+                    <button type="submit" class="w-full py-3.5 rounded-xl bg-navy-900 hover:bg-navy-700 text-white font-bold text-sm shadow-lg transition">
+                        Ingia Kwenye Akaunti Yangu
+                    </button>
+                </form>
+
+                <!-- Leader Login Form -->
+                <form id="leaderLoginForm" class="hidden p-6 space-y-4">
+                    <div class="p-3 rounded-xl bg-gold-100 border border-gold-500/40 text-xs text-navy-900">
+                        <strong>Viongozi Walioidhinishwa Pekee (4):</strong> Rajabu Piusi, Nyamaganyi Matoti, Bwire Nyandaji, na Boniphace Benjamini.
+                    </div>
+                    <div>
+                        <label for="leaderSelect" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">Chagua Kiongozi</label>
+                        <select id="leaderSelect" required class="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-slate-50 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-900"></select>
+                    </div>
+                    <div>
+                        <label for="leaderPinInput" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">PIN Binafsi ya Kiongozi</label>
+                        <input id="leaderPinInput" type="password" inputmode="numeric" maxlength="8" required placeholder="Ingiza PIN yako" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-navy-900">
+                        <p class="text-[11px] text-slate-500 mt-1.5">PIN ya awali ni <strong class="text-navy-900">2026</strong> (kila kiongozi anaweza kubadili yake).</p>
+                    </div>
+                    <button type="submit" class="w-full py-3.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-extrabold text-sm shadow-lg transition">
+                        Ingia Dashibodi ya Kiongozi
+                    </button>
+                </form>
+            </div>
+            <p class="text-center text-xs text-blue-200/80">M-KOBA Nyambono (NYASECO) • Mzunguko 2026/2027</p>
+        </div>
+    </section>
+
+    <!-- ==================== 2. MEMBER PORTAL ==================== -->
+    <section id="memberPortal" class="hidden min-h-screen flex flex-col">
+        <header class="bg-navy-900 text-white sticky top-0 z-30 shadow-md no-print">
+            <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-white p-0.5 overflow-hidden border border-gold-500 shrink-0" data-logo></div>
+                    <div>
+                        <p class="font-bold text-sm leading-tight">M-KOBA Nyambono</p>
+                        <p class="text-[11px] text-gold-400 font-semibold">Lango la Mwanachama • 2026/2027</p>
+                    </div>
+                </div>
+                <button type="button" id="memberLogoutBtn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">Toka</button>
+            </div>
+        </header>
+
+        <main class="max-w-6xl mx-auto w-full px-4 py-6 space-y-6 flex-1 fade-in">
+            <!-- Member Profile Hero -->
+            <div class="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-700 rounded-3xl p-6 text-white shadow-lg flex flex-col sm:flex-row items-center gap-6">
+                <div class="flex flex-col items-center gap-2 shrink-0">
+                    <div id="memberPassportBox" class="w-28 h-28 rounded-full overflow-hidden border-4 border-gold-500 bg-slate-800 flex items-center justify-center shadow-xl text-3xl font-extrabold text-white"></div>
+                    <input type="file" id="passportUploadInput" accept="image/*" class="hidden">
+                    <button type="button" id="passportUploadBtn" class="px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold transition">
+                        Pakia / Badili Passport
+                    </button>
+                </div>
+                <div class="text-center sm:text-left space-y-1.5 flex-1">
+                    <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                        <span id="mIdBadge" class="px-3 py-0.5 rounded-full bg-gold-500 text-navy-950 text-xs font-extrabold"></span>
+                        <span class="px-3 py-0.5 rounded-full bg-white/15 text-blue-100 text-[11px] font-semibold">Faragha Kamili</span>
+                    </div>
+                    <h2 id="mName" class="text-2xl sm:text-3xl font-extrabold"></h2>
+                    <p id="mKingilio" class="text-blue-100 text-xs sm:text-sm"></p>
+                    <button type="button" id="memberViewReceiptBtn" class="mt-2 px-3.5 py-1.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-extrabold transition">
+                        Tazama / Chapisha Risiti Yangu
+                    </button>
+                </div>
+            </div>
+
+            <!-- Member KPIs -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-slate-500">Jumla ya Michango</p>
+                    <p id="mTotalContrib" class="text-xl font-extrabold text-navy-900 mt-1">TSh 0</p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Miezi 8–4</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-slate-500">Deni la Mkopo M-KOBA</p>
+                    <p id="mLoanDebt" class="text-xl font-extrabold text-amber-700 mt-1">TSh 0</p>
+                    <p id="mLoanDetail" class="text-[11px] text-slate-500 mt-0.5"></p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-slate-500">Malimbikizo ya Michango</p>
+                    <p id="mArrears" class="text-xl font-extrabold text-amber-600 mt-1">TSh 0</p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Miezi 9–12 (TSh 8,000)</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-slate-500">Ada / Faini</p>
+                    <p id="mFines" class="text-xl font-extrabold text-purple-700 mt-1">TSh 0</p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Kuchelewa / Kanuni</p>
+                </div>
+                <div class="bg-rose-50 p-4 rounded-2xl border-2 border-rose-300 shadow-sm">
+                    <p class="text-[11px] font-extrabold uppercase text-rose-700">Jumla ya Deni Lote</p>
+                    <p id="mTotalDebt" class="text-xl font-extrabold text-rose-700 mt-1">TSh 0</p>
+                    <p class="text-[11px] text-rose-600 mt-0.5 font-medium">Mkopo + Malimb. + Faini</p>
+                </div>
+            </div>
+
+            <!-- CHOICE A: LIVE FEED & OWN PAYMENT HISTORY -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-base font-bold text-navy-900">Mwenendo wa Malipo (Live Feed)</h3>
+                            <p class="text-[11px] text-slate-500">Uwazi bila kufichua kiasi cha malipo wala deni la mwanachama mwingine.</p>
+                        </div>
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+                    </div>
+                    <div id="memberPublicFeed" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+                </div>
+
+                <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div>
+                        <h3 class="text-base font-bold text-navy-900">Miamala Yangu Binafsi</h3>
+                        <p class="text-[11px] text-slate-500">Unaona kiasi kamili, msimbo wa muamala, na risiti zako pekee.</p>
+                    </div>
+                    <div id="memberOwnTxList" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+                </div>
+            </div>
+
+            <!-- Monthly Grid -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div>
+                    <h3 class="text-lg font-bold text-navy-900">Michango Yako ya Kila Mwezi (2026/2027)</h3>
+                    <p class="text-xs text-slate-500">Mwezi 8 (Ago): TSh 10,000 • Miezi 9–4 (Sep–Apr): TSh 2,000 kila mwezi.</p>
+                </div>
+                <div id="mMonthsGrid" class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5"></div>
+            </div>
+
+            <!-- Change Member PIN -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+                <h3 class="text-base font-bold text-navy-900 mb-3">Badili PIN Yako ya Mwanachama</h3>
+                <form id="changePinForm" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">PIN ya Sasa</label>
+                        <input id="oldPin" type="password" inputmode="numeric" required maxlength="8" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">PIN Mpya (4–8)</label>
+                        <input id="newPin" type="password" inputmode="numeric" required minlength="4" maxlength="8" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Thibitisha PIN Mpya</label>
+                        <input id="confirmNewPin" type="password" inputmode="numeric" required minlength="4" maxlength="8" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <button type="submit" class="py-2.5 px-4 rounded-xl bg-navy-900 hover:bg-navy-700 text-white font-bold text-sm transition">Hifadhi PIN</button>
+                </form>
+            </div>
+
+            <!-- Submit Request -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div>
+                    <h3 class="text-lg font-bold text-navy-900">Tuma Maombi ya Masahihisho</h3>
+                    <p class="text-xs text-slate-500">Kama hesabu zako haziko sawa, tuma ombi. Linaonekana kwa viongozi wote 4.</p>
+                </div>
+                <form id="requestForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Sababu / Aina</label>
+                        <select id="reqCategory" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                            <option value="Mchango haujaingia">Mchango haujaingia</option>
+                            <option value="Rejesho la M-KOBA">Rejesho la M-KOBA</option>
+                            <option value="Deni limekosewa">Deni / Faini imekosewa</option>
+                            <option value="Taarifa binafsi">Marekebisho ya Taarifa</option>
+                            <option value="Nyingine">Nyingine</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Kiasi (TSh)</label>
+                        <input id="reqAmount" type="number" min="0" step="100" placeholder="Mf: 2000" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Msimbo / Kumbukumbu</label>
+                        <input id="reqRef" type="text" placeholder="Mf: M-Pesa Ref" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Maelezo</label>
+                        <input id="reqMessage" type="text" required placeholder="Eleza tatizo lako..." class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <div class="sm:col-span-2 lg:col-span-4 flex justify-end">
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-extrabold text-sm transition">Tuma Ombi</button>
+                    </div>
+                </form>
+                <div id="memberRequestsList" class="space-y-2.5 pt-2"></div>
+            </div>
+
+            <!-- Minutes, Calendar & Constitution -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <h3 class="text-base font-bold text-navy-900">Muhtasari wa Vikao</h3>
+                    <div id="memberMinutesList" class="space-y-3"></div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <h3 class="text-base font-bold text-navy-900">Kalenda ya Vikao</h3>
+                    <div id="memberCalendarList" class="space-y-2 text-xs"></div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                    <h3 class="text-base font-bold text-navy-900">Katiba &amp; Kanuni</h3>
+                    <div id="memberConstitutionBox" class="text-xs text-slate-700 whitespace-pre-line leading-relaxed bg-slate-50 p-4 rounded-xl border border-slate-200"></div>
+                </div>
+            </div>
+        </main>
+    </section>
+
+    <!-- ==================== 3. LEADER PORTAL ==================== -->
+    <section id="leaderPortal" class="hidden min-h-screen flex flex-col">
+        <header class="bg-navy-900 text-white sticky top-0 z-30 shadow-md no-print">
+            <div class="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-white p-0.5 overflow-hidden border border-gold-500 shrink-0" data-logo></div>
+                    <div>
+                        <p class="font-bold text-sm leading-tight">M-KOBA Nyambono <span class="text-gold-400">Kiongozi</span></p>
+                        <p id="activeLeaderText" class="text-[11px] text-blue-100"></p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" id="backupJsonBtn" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition">Export JSON</button>
+                    <button type="button" id="importJsonBtn" class="px-3 py-1.5 rounded-xl bg-slate-600 hover:bg-slate-700 text-white text-xs font-bold transition">Import JSON</button>
+                    <input type="file" id="importJsonInput" accept="application/json" class="hidden">
+                    <button type="button" id="leaderLogoutBtn" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">Toka</button>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-7xl mx-auto w-full px-4 py-6 space-y-6 flex-1 fade-in">
+            <!-- KPI Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-slate-500">Jumla ya Michango</p>
+                    <p id="kpiContrib" class="text-2xl font-extrabold text-navy-900 mt-1">TSh 0</p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Miezi 8–4 (2026/2027)</p>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-slate-500">Jumla ya Marejesho</p>
+                    <p id="kpiRepaid" class="text-2xl font-extrabold text-emerald-700 mt-1">TSh 0</p>
+                    <p id="kpiLoanTakenSub" class="text-[11px] text-slate-500 mt-0.5">Mikopo: TSh 0</p>
+                </div>
+                <div class="bg-navy-900 text-white p-4 rounded-2xl shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-gold-400">Salio Lililopo</p>
+                    <p id="kpiCash" class="text-2xl font-extrabold text-white mt-1">TSh 0</p>
+                    <p id="kpiDebtSub" class="text-[11px] text-blue-200 mt-0.5">Madeni: TSh 0</p>
+                </div>
+                <div class="bg-amber-50 p-4 rounded-2xl border border-amber-200 shadow-sm">
+                    <p class="text-[11px] font-bold uppercase text-amber-800">Maombi Yanayosubiri</p>
+                    <p id="kpiPendingReqs" class="text-2xl font-extrabold text-amber-700 mt-1">0</p>
+                    <p class="text-[11px] text-amber-700/80 mt-0.5">Yanaonekana kwa viongozi 4</p>
+                </div>
+            </div>
+
+            <!-- IMPROVED CONTRIBUTIONS CHART -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-navy-900">Chati ya Michango (Miezi 8–4)</h3>
+                        <p class="text-xs text-slate-500">Badili kati ya <strong>Kiasi (TSh)</strong> na <strong>Idadi ya Wachangiaji (/31)</strong>.</p>
+                    </div>
+                    <div class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 self-start">
+                        <button type="button" id="chartModeAmountBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-navy-900 text-white transition">Kiasi (TSh)</button>
+                        <button type="button" id="chartModeCountBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-navy-900 transition">Wachangiaji (/31)</button>
+                    </div>
+                </div>
+                <div id="chartContainer" class="relative w-full overflow-x-auto"></div>
+                <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-600">
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-navy-900 inline-block"></span> Mchango / Wachangiaji</span>
+                    <span class="flex items-center gap-1.5"><span class="w-5 border-t-2 border-dashed border-rose-500 inline-block"></span> Lengo la Mwezi (<span id="chartTargetText">TSh 62,000</span>)</span>
+                </div>
+            </div>
+
+            <!-- Record New Payment -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div>
+                    <h3 class="text-lg font-bold text-navy-900">Rekodi Malipo Mapya (Yanaingia kwenye Live Feed)</h3>
+                    <p class="text-xs text-slate-500">Wanachama wengine wataona taarifa ya uwazi bila kiasi wala deni; mhusika ataona risiti kamili.</p>
+                </div>
+                <form id="paymentForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Mwanachama</label>
+                        <select id="payMember" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Aina ya Malipo</label>
+                        <select id="payType" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                            <option value="mchango">Mchango wa Mwezi</option>
+                            <option value="rejesho">Rejesho ya Mkopo</option>
+                            <option value="mkopo">Mkopo Mpya</option>
+                            <option value="faini">Ada / Faini</option>
+                        </select>
+                    </div>
+                    <div id="payMonthWrap">
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Mwezi</label>
+                        <select id="payMonth" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                            <option value="m8">Mwezi 8 (Ago)</option>
+                            <option value="m9">Mwezi 9 (Sep)</option>
+                            <option value="m10">Mwezi 10 (Okt)</option>
+                            <option value="m11">Mwezi 11 (Nov)</option>
+                            <option value="m12">Mwezi 12 (Des)</option>
+                            <option value="m1">Mwezi 1 (Jan)</option>
+                            <option value="m2">Mwezi 2 (Feb)</option>
+                            <option value="m3">Mwezi 3 (Mar)</option>
+                            <option value="m4">Mwezi 4 (Apr)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Kiasi (TSh)</label>
+                        <input id="payAmount" type="number" min="100" step="100" required placeholder="Mf: 2000" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Njia ya Malipo</label>
+                        <select id="payMethod" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                            <option value="M-Pesa">M-Pesa</option>
+                            <option value="Airtel Money">Airtel Money</option>
+                            <option value="Yas/Mixx">Yas/Mixx</option>
+                            <option value="Benki">Benki</option>
+                            <option value="Fedha Taslimu">Fedha Taslimu</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Msimbo wa Muamala</label>
+                        <input id="payRef" type="text" placeholder="Mf: SJ823K9L" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Maelezo (Hiari)</label>
+                        <input id="payNotes" type="text" placeholder="Maelezo..." class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-sm">
+                    </div>
+                    <button type="submit" class="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition">
+                        Hifadhi &amp; Toa Risiti
+                    </button>
+                </form>
+            </div>
+
+            <!-- Leader PIN Management & Admin Reset -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <h3 class="text-base font-bold text-navy-900">Badili PIN Yangu (Kiongozi)</h3>
+                    <form id="changeLeaderPinForm" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input id="lOldPin" type="password" inputmode="numeric" required placeholder="PIN ya Sasa" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <input id="lNewPin" type="password" inputmode="numeric" required minlength="4" maxlength="8" placeholder="PIN Mpya (4-8)" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <input id="lConfirmPin" type="password" inputmode="numeric" required minlength="4" maxlength="8" placeholder="Thibitisha PIN" class="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <button type="submit" class="sm:col-span-3 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-700 text-white text-xs font-bold transition">Hifadhi PIN Yangu Mpya</button>
+                    </form>
+                </div>
+
+                <div id="adminResetCard" class="hidden bg-gold-100/70 p-5 rounded-2xl border border-gold-500/60 shadow-sm space-y-3">
+                    <h3 class="text-base font-bold text-navy-900">Reset PIN Iliyosahaulika (Mwenyekiti: Rajabu Piusi)</h3>
+                    <form id="adminResetPinForm" class="flex flex-col sm:flex-row gap-2">
+                        <select id="resetTargetSelect" required class="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium"></select>
+                        <button type="submit" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">Reset PIN</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Monthly Report Export -->
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <h3 class="text-base font-bold text-navy-900">Pakua Ripoti ya Kila Mwezi</h3>
+                    <p class="text-xs text-slate-500">Chagua mwezi (8–4) au ripoti kamili ya kikundi (Excel CSV au PDF/Print).</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="reportMonthSelect" class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold">
+                        <option value="all">Ripoti Kamili (Miezi Yote)</option>
+                        <option value="m8">Mwezi 8 (Ago)</option>
+                        <option value="m9">Mwezi 9 (Sep)</option>
+                        <option value="m10">Mwezi 10 (Okt)</option>
+                        <option value="m11">Mwezi 11 (Nov)</option>
+                        <option value="m12">Mwezi 12 (Des)</option>
+                        <option value="m1">Mwezi 1 (Jan)</option>
+                        <option value="m2">Mwezi 2 (Feb)</option>
+                        <option value="m3">Mwezi 3 (Mar)</option>
+                        <option value="m4">Mwezi 4 (Apr)</option>
+                    </select>
+                    <button type="button" id="downloadReportCsvBtn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">Export CSV</button>
+                    <button type="button" id="printReportBtn" class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-700 text-white text-xs font-bold transition">Print / PDF</button>
+                </div>
+            </div>
+
+            <!-- All 31 Members Table -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-navy-900">Wanachama Wote 31 (MK-001 hadi MK-031)</h3>
+                        <p class="text-xs text-slate-500">Mzunguko wa 2026/2027 • Malimbikizo hadi Mwezi 12</p>
+                    </div>
+                    <input id="adminSearch" type="text" placeholder="Tafuta ID au jina..." class="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-navy-900">
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 uppercase text-[11px] border-b border-slate-200">
+                                <th class="py-3 px-3">ID</th>
+                                <th class="py-3 px-3">Jina</th>
+                                <th class="py-3 px-3 text-right">Michango</th>
+                                <th class="py-3 px-3 text-right">Mkopo</th>
+                                <th class="py-3 px-3 text-right">Rejeshwa</th>
+                                <th class="py-3 px-3 text-right">Malimb.</th>
+                                <th class="py-3 px-3 text-right">Faini</th>
+                                <th class="py-3 px-3 text-right bg-rose-50 text-rose-700 font-extrabold">Deni Lote</th>
+                                <th class="py-3 px-3 text-center">Risiti</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminMembersTable" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Member Requests Queue -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-bold text-navy-900">Maombi ya Wanachama (Viongozi Wote 4)</h3>
+                    <span id="pendingReqBadge" class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">0 Yanasubiri</span>
+                </div>
+                <div id="adminRequestsList" class="space-y-3"></div>
+            </div>
+
+            <!-- Governance: Minutes, Calendar & Constitution -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <h3 class="text-base font-bold text-navy-900">Muhtasari wa Vikao</h3>
+                    <form id="minuteForm" class="space-y-3">
+                        <input id="minuteTitle" type="text" required placeholder="Kichwa cha kikao" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <input id="minuteDate" type="date" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <textarea id="minuteBody" rows="3" required placeholder="Andika muhtasari..." class="w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-xs"></textarea>
+                        <button type="submit" class="w-full py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-extrabold transition">Chapisha Muhtasari</button>
+                    </form>
+                    <div id="adminMinutesList" class="space-y-2 pt-1 max-h-48 overflow-y-auto"></div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <h3 class="text-base font-bold text-navy-900">Kalenda ya Vikao</h3>
+                    <form id="calendarForm" class="space-y-3">
+                        <input id="calTitle" type="text" required placeholder="Tukio / Kikao (mf: Kikao cha Mwezi)" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <input id="calDate" type="date" required class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <input id="calNote" type="text" placeholder="Mahali / Maelezo mafupi" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs">
+                        <button type="submit" class="w-full py-2 rounded-xl bg-navy-900 hover:bg-navy-700 text-white text-xs font-bold transition">Ongeza Kwenye Kalenda</button>
+                    </form>
+                    <div id="adminCalendarList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <h3 class="text-base font-bold text-navy-900">Katiba &amp; Kanuni</h3>
+                    <form id="rulesForm" class="space-y-3">
+                        <textarea id="constitutionInput" rows="7" class="w-full p-3 rounded-xl border border-slate-300 bg-slate-50 text-xs"></textarea>
+                        <button type="submit" class="w-full py-2.5 rounded-xl bg-navy-900 hover:bg-navy-700 text-white text-xs font-bold transition">Hifadhi Katiba</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Audit Log -->
+            <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                <h3 class="text-base font-bold text-navy-900">Audit Log (Historia ya Vitendo vya Viongozi)</h3>
+                <div id="auditLogList" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+            </div>
+        </main>
+    </section>
+
+    <script>
+        (function () {
+            const STORAGE_KEY = 'mkoba_nyambono_2026_2027_clean';
+            const MONTHS = ['m8', 'm9', 'm10', 'm11', 'm12', 'm1', 'm2', 'm3', 'm4'];
+            const MONTH_SHORT = { m8: 'M8 Ago', m9: 'M9 Sep', m10: 'M10 Okt', m11: 'M11 Nov', m12: 'M12 Des', m1: 'M1 Jan', m2: 'M2 Feb', m3: 'M3 Mar', m4: 'M4 Apr' };
+            const MONTH_LABEL = { m8: 'Mwezi 8 (Ago)', m9: 'Mwezi 9 (Sep)', m10: 'Mwezi 10 (Okt)', m11: 'Mwezi 11 (Nov)', m12: 'Mwezi 12 (Des)', m1: 'Mwezi 1 (Jan)', m2: 'Mwezi 2 (Feb)', m3: 'Mwezi 3 (Mar)', m4: 'Mwezi 4 (Apr)' };
+
+            function makeMember(num, name, opts) {
+                return {
+                    id: 'MK-' + String(num).padStart(3, '0'),
+                    name,
+                    kingilio: 10000,
+                    months: {
+                        m8: opts.m8 || 0, m9: opts.m9 || 0, m10: opts.m10 || 0,
+                        m11: opts.m11 || 0, m12: opts.m12 || 0, m1: opts.m1 || 0,
+                        m2: opts.m2 || 0, m3: opts.m3 || 0, m4: opts.m4 || 0
+                    },
+                    chukuliwa: opts.chuk !== undefined ? opts.chuk : 10000,
+                    rejeshwa: opts.rej || 0,
+                    faini: 0,
+                    pin: '1234',
+                    passport: '',
+                    isLeader: Boolean(opts.leader)
+                };
+            }
+
+            // Totals: M8=310,000(31), M9=58,000(29), M10=52,000(26), M11=32,000(17),
+            // M12=18,000(9), M1=7,000(4), M2=4,000(2), M3=2,000(1), M4=0(0) => 483,000 TSh
+            const INITIAL_MEMBERS = [
+                makeMember(1,  'BARAKA JAMES', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, chuk:10000, rej:0 }),
+                makeMember(2,  'BONIPHACE BENJAMINI', { m8:10000, m9:2000, m10:2000, m11:1000, chuk:10000, rej:0, leader:true }),
+                makeMember(3,  'BULENGA MASATU', { m8:10000, m9:2000, chuk:10000, rej:0 }),
+                makeMember(4,  'BWIRE NYANDAJI', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0, leader:true }),
+                makeMember(5,  'DAVID CHARLES', { m8:10000, m9:2000, m10:2000, m11:2000, chuk:10000, rej:0 }),
+                makeMember(6,  'CHILEMEJI BIGAMBO', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, chuk:10000, rej:0 }),
+                makeMember(7,  'CHISUMO MASANGA', { m8:10000, m9:2000, m10:2000, m11:2000, chuk:10000, rej:0 }),
+                makeMember(8,  'DEBORA KADOGO', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0 }),
+                makeMember(9,  'DAUDI MGANGA (MAGAFU BAGEA)', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0 }),
+                makeMember(10, 'EMMANUEL SABASTIANI', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, m1:2000, chuk:10000, rej:0 }),
+                makeMember(11, 'FEDSON MAGAMBO', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0 }),
+                makeMember(12, 'FREDY MANJI', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:10000 }),
+                makeMember(13, 'JESCA ROBERT', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, m1:2000, m2:2000, m3:2000, chuk:10000, rej:10000 }),
+                makeMember(14, 'JONAS JULIUS', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0 }),
+                makeMember(15, 'JULIANA MAUNA', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0 }),
+                makeMember(16, 'LEAH MANJI (CHAUSIKU)', { m8:10000, m9:2000, m10:2000, m11:2000, chuk:10000, rej:0 }),
+                makeMember(17, 'MAGEE MALIMA (CHARLES)', { m8:10000, m9:2000, m10:2000, m11:2000, chuk:0, rej:0 }),
+                makeMember(18, 'MAKWEBA MAKWEBA (ZUHURA)', { m8:10000, m9:2000, chuk:10000, rej:0 }),
+                makeMember(19, 'MANYAMA JUMANNE', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, chuk:10000, rej:0 }),
+                makeMember(20, 'MANYONYI JEREMIAH', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, chuk:10000, rej:10000 }),
+                makeMember(21, 'MASATU MASATU', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0 }),
+                makeMember(22, 'MWASHUM HAJI (CHYANJIRA)', { m8:10000, m9:2000, m10:2000, m11:2000, chuk:10000, rej:10000 }),
+                makeMember(23, 'MWASITI RUBI', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, m1:2000, m2:2000, chuk:10000, rej:0 }),
+                makeMember(24, 'MWENDWA SINDANI', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, chuk:10000, rej:0 }),
+                makeMember(25, 'NYAMAGANYI MATOTI', { m8:10000, m9:2000, m10:2000, chuk:10000, rej:0, leader:true }),
+                makeMember(26, 'NYARUBWA KASALA', { m8:10000, chuk:10000, rej:0 }),
+                makeMember(27, 'PAUL MANYAMA', { m8:10000, m9:2000, m10:2000, m11:2000, chuk:10000, rej:0 }),
+                makeMember(28, 'RAJABU PIUSI', { m8:10000, m9:2000, chuk:10000, rej:0, leader:true }),
+                makeMember(29, 'REBECCA JOSHUA', { m8:10000, chuk:10000, rej:0 }),
+                makeMember(30, 'RIZIKI LILAKO (FADHILI)', { m8:10000, m9:2000, m10:2000, m11:2000, m12:2000, m1:1000, chuk:10000, rej:10000 }),
+                makeMember(31, 'SHUKRAN SHEM', { m8:10000, m9:2000, m10:2000, m11:1000, chuk:10000, rej:0 })
+            ];
+
+            const DEFAULT_LEADER_PINS = { 'MK-002': '2026', 'MK-004': '2026', 'MK-025': '2026', 'MK-028': '2026' };
+
+            const EMBLEM_SVG = `
+                <svg viewBox="0 0 200 200" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="M-KOBA NYAMBONO 2026/2027">
+                    <circle cx="100" cy="100" r="98" fill="#0b1f3a"/>
+                    <circle cx="100" cy="100" r="88" fill="#ffffff" stroke="#d4a017" stroke-width="5"/>
+                    <path id="nyArc" d="M 28,100 A 72,72 0 1,1 172,100" fill="none"/>
+                    <text fill="#0b1f3a" font-size="14" font-weight="900" letter-spacing="1.2" font-family="Inter, sans-serif">
+                        <textPath href="#nyArc" startOffset="50%" text-anchor="middle">M-KOBA NYAMBONO</textPath>
+                    </text>
+                    <polygon points="100,56 122,65 100,74 78,65" fill="#0b1f3a"/>
+                    <rect x="26" y="92" width="148" height="28" rx="6" fill="#0b1f3a" stroke="#d4a017" stroke-width="2"/>
+                    <text x="100" y="111" text-anchor="middle" fill="#e6b830" font-size="12" font-weight="800" font-family="Inter, sans-serif">NYASECO</text>
+                    <text x="100" y="148" text-anchor="middle" fill="#d4a017" font-size="20" font-weight="900" font-family="Inter, sans-serif">2026/2027</text>
+                </svg>
+            `;
+
+            const DEFAULT_STATE = {
+                members: INITIAL_MEMBERS,
+                leaderPins: DEFAULT_LEADER_PINS,
+                transactions: [],
+                publicFeed: [
+                    { id: 1, text: 'MK-013 (JESCA ROBERT) — Amelipa Mchango wa Mwezi 3 • 19 Des 2026' },
+                    { id: 2, text: 'MK-012 (FREDY MANJI) — Amefanya Rejesho la Mkopo • 19 Des 2026' }
+                ],
+                requests: [],
+                minutes: [{
+                    id: 1,
+                    title: 'Kikao cha Uzinduzi wa M-KOBA 2026/2027',
+                    date: '2026-08-15',
+                    body: 'Kikundi kilipitisha viwango vya michango kwa mzunguko 2026/2027: Mwezi 8 ni TSh 10,000 na Miezi 9–4 ni TSh 2,000 kila mwezi.'
+                }],
+                calendar: [{
+                    id: 1,
+                    title: 'Kikao cha Kawaida cha Mwisho wa Mwaka',
+                    date: '2026-12-28',
+                    note: 'Ukaguzi wa michango na marejesho'
+                }],
+                auditLog: [{ id: 1, time: '19 Des 2026', actor: 'Mfumo', action: 'Uanzishaji wa wanachama 31 (MK-001 hadi MK-031) kwa mzunguko wa 2026/2027.' }],
+                constitution: '1. Kila mwanachama atalipa kingilio TSh 10,000 na mchango wa mwezi kwa wakati.\n2. Mwezi 8 (Ago): TSh 10,000; Miezi 9–4 (Sep–Apr): TSh 2,000 kila mwezi.\n3. Mkopo wa M-KOBA unarejeshwa kwa muda uliopangwa na kikundi.\n4. Mwenendo wa malipo unaonyeshwa bila kufichua kiasi wala deni la mwanachama mwingine.',
+                logo: ''
+            };
+
+            function loadState() {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+                    const parsed = JSON.parse(raw);
+                    if (!Array.isArray(parsed.members) || parsed.members.length !== 31) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+                    if (!parsed.leaderPins) parsed.leaderPins = { ...DEFAULT_LEADER_PINS };
+                    if (!Array.isArray(parsed.publicFeed)) parsed.publicFeed = [];
+                    if (!Array.isArray(parsed.transactions)) parsed.transactions = [];
+                    if (!Array.isArray(parsed.calendar)) parsed.calendar = [];
+                    return parsed;
+                } catch (e) {
+                    return JSON.parse(JSON.stringify(DEFAULT_STATE));
+                }
+            }
+
+            let state = loadState();
+            let currentMemberId = null;
+            let activeLeader = null;
+            let chartMode = 'amount';
+
+            function saveState() {
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                } catch (e) {
+                    toast('Hifadhi ya kifaa imejaa. Tumia Export JSON.', 'error');
+                }
+            }
+
+            function refreshActiveViews() {
+                renderLogos();
+                populateSelects();
+                if (currentMemberId) renderMemberPortal();
+                if (activeLeader) renderLeaderPortal();
+            }
+
+            function addAudit(action) {
+                const actor = activeLeader ? `${activeLeader.name} (${activeLeader.id})` : 'Mfumo';
+                state.auditLog.unshift({ id: Date.now(), time: new Date().toLocaleString('sw-TZ'), actor, action });
+                if (state.auditLog.length > 80) state.auditLog.pop();
+            }
+
+            function fmt(n) { return 'TSh ' + Number(n || 0).toLocaleString('en-US'); }
+            function initials(name) { return name.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase(); }
+            function buildWaLink(text) { return 'https://wa.me/?text=' + encodeURIComponent(text); }
+            function shortDateSw() {
+                const d = new Date();
+                const ms = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ago', 'Sep', 'Okt', 'Nov', 'Des'];
+                return `${d.getDate()} ${ms[d.getMonth()]} ${d.getFullYear()}`;
+            }
+
+            function toast(msg, type = 'success') {
+                const box = document.getElementById('toastBox');
+                const el = document.createElement('div');
+                el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs font-bold text-white fade-in ${type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'}`;
+                el.textContent = msg;
+                box.appendChild(el);
+                setTimeout(() => el.remove(), 3500);
+            }
+
+            function calcStats(m) {
+                const totalContrib = MONTHS.reduce((s, k) => s + Number(m.months[k] || 0), 0);
+                const loanDebt = Math.max(0, Number(m.chukuliwa || 0) - Number(m.rejeshwa || 0));
+                const paid9to12 = ['m9', 'm10', 'm11', 'm12'].reduce((s, k) => s + Number(m.months[k] || 0), 0);
+                const arrears = Math.max(0, 8000 - paid9to12);
+                const fines = Number(m.faini || 0);
+                return { totalContrib, loanDebt, arrears, fines, totalDebt: loanDebt + arrears + fines };
+            }
+
+            function renderLogos() {
+                document.querySelectorAll('[data-logo]').forEach(el => {
+                    el.innerHTML = state.logo ? `<img src="${state.logo}" alt="Logo" class="w-full h-full object-cover">` : EMBLEM_SVG;
+                });
+            }
+
+            function openModal(title, htmlBody, waText = '') {
+                document.getElementById('modalDocTitle').textContent = title;
+                document.getElementById('modalDocBody').innerHTML = htmlBody;
+                document.getElementById('modalDocTime').textContent = new Date().toLocaleString('sw-TZ');
+                const waBtn = document.getElementById('modalWhatsappBtn');
+                if (waText) { waBtn.href = buildWaLink(waText); waBtn.classList.remove('hidden'); }
+                else waBtn.classList.add('hidden');
+                document.getElementById('receiptModal').classList.remove('hidden');
+            }
+            document.getElementById('closeModalBtn').addEventListener('click', () => document.getElementById('receiptModal').classList.add('hidden'));
+            document.getElementById('printDocBtn').addEventListener('click', () => window.print());
+
+            function populateSelects() {
+                document.getElementById('memberSelect').innerHTML = '<option value="">-- Chagua Mwanachama --</option>' + state.members.map(m => `<option value="${m.id}">${m.id} — ${m.name}</option>`).join('');
+                document.getElementById('payMember').innerHTML = state.members.map(m => `<option value="${m.id}">${m.id} — ${m.name}</option>`).join('');
+                document.getElementById('leaderSelect').innerHTML = state.members.filter(m => m.isLeader).map(l => `<option value="${l.id}">${l.name} (${l.id})</option>`).join('');
+                document.getElementById('resetTargetSelect').innerHTML = state.members.map(m => `<option value="${m.id}">${m.id} — ${m.name}${m.isLeader ? ' [Kiongozi]' : ''}</option>`).join('');
+            }
+
+            // ==================== LOGIN / LOGOUT ====================
+            const tabMemberBtn = document.getElementById('tabMemberBtn');
+            const tabLeaderBtn = document.getElementById('tabLeaderBtn');
+            const memberLoginForm = document.getElementById('memberLoginForm');
+            const leaderLoginForm = document.getElementById('leaderLoginForm');
+
+            tabMemberBtn.addEventListener('click', () => {
+                tabMemberBtn.className = 'py-2.5 rounded-2xl text-sm font-bold bg-white text-navy-900 shadow-sm transition';
+                tabLeaderBtn.className = 'py-2.5 rounded-2xl text-sm font-bold text-slate-500 hover:text-slate-800 transition';
+                memberLoginForm.classList.remove('hidden');
+                leaderLoginForm.classList.add('hidden');
+            });
+            tabLeaderBtn.addEventListener('click', () => {
+                tabLeaderBtn.className = 'py-2.5 rounded-2xl text-sm font-bold bg-white text-navy-900 shadow-sm transition';
+                tabMemberBtn.className = 'py-2.5 rounded-2xl text-sm font-bold text-slate-500 hover:text-slate-800 transition';
+                leaderLoginForm.classList.remove('hidden');
+                memberLoginForm.classList.add('hidden');
+            });
+
+            memberLoginForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const id = document.getElementById('memberSelect').value;
+                const pin = document.getElementById('memberPinInput').value.trim();
+                const m = state.members.find(x => x.id === id);
+                if (!m || String(m.pin) !== pin) { toast('Chagua jina sahihi na PIN (awali: 1234).', 'error'); return; }
+                currentMemberId = m.id; activeLeader = null;
+                document.getElementById('memberPinInput').value = '';
+                document.getElementById('loginScreen').classList.add('hidden');
+                document.getElementById('leaderPortal').classList.add('hidden');
+                document.getElementById('memberPortal').classList.remove('hidden');
+                renderMemberPortal();
+                toast(`Karibu, ${m.name}!`);
+            });
+
+            leaderLoginForm.addEventListener('submit', e => {
+                e.preventDefault();
+                const id = document.getElementById('leaderSelect').value;
+                const pin = document.getElementById('leaderPinInput').value.trim();
+                const l = state.members.find(x => x.id === id && x.isLeader);
+                const expectedPin = state.leaderPins[id] || '2026';
+                if (!l || pin !== expectedPin) { toast('PIN binafsi ya kiongozi si sahihi.', 'error'); return; }
+                activeLeader = l; currentMemberId = null;
+                document.getElementById('leaderPinInput').value = '';
+                document.getElementById('activeLeaderText').textContent = `${l.name} (${l.id}) • 2026/2027`;
+                document.getElementById('adminResetCard').classList.toggle('hidden', l.id !== 'MK-028');
+                document.getElementById('loginScreen').classList.add('hidden');
+                document.getElementById('memberPortal').classList.add('hidden');
+                document.getElementById('leaderPortal').classList.remove('hidden');
+                renderLeaderPortal();
+                toast(`Karibu Kiongozi ${l.name}!`);
+            });
+
+            function logout() {
+                currentMemberId = null; activeLeader = null;
+                document.getElementById('memberPortal').classList.add('hidden');
+                document.getElementById('leaderPortal').classList.add('hidden');
+                document.getElementById('loginScreen').classList.remove('hidden');
+            }
+            document.getElementById('memberLogoutBtn').addEventListener('click', logout);
+            document.getElementById('leaderLogoutBtn').addEventListener('click', logout);
+
+            // ==================== MEMBER PORTAL ====================
+            function renderMemberPortal() {
+                const m = state.members.find(x => x.id === currentMemberId);
+                if (!m) return;
+                const st = calcStats(m);
+                document.getElementById('mIdBadge').textContent = m.id;
+                document.getElementById('mName').textContent = m.name;
+                document.getElementById('mKingilio').textContent = `Kingilio: ${fmt(m.kingilio)} • Mzunguko 2026/2027`;
+                document.getElementById('memberPassportBox').innerHTML = m.passport ? `<img src="${m.passport}" alt="${m.name}" class="w-full h-full object-cover">` : initials(m.name);
+
+                document.getElementById('mTotalContrib').textContent = fmt(st.totalContrib);
+                document.getElementById('mLoanDebt').textContent = fmt(st.loanDebt);
+                document.getElementById('mLoanDetail').textContent = `Chuk: ${m.chukuliwa.toLocaleString()} | Rej: ${m.rejeshwa.toLocaleString()}`;
+                document.getElementById('mArrears').textContent = fmt(st.arrears);
+                document.getElementById('mFines').textContent = fmt(st.fines);
+                document.getElementById('mTotalDebt').textContent = fmt(st.totalDebt);
+
+                // Choice A: Public Live Feed (Privacy-Safe: NO amount, NO debt)
+                document.getElementById('memberPublicFeed').innerHTML = state.publicFeed.length
+                    ? state.publicFeed.map(item => `
+                        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-navy-900 font-medium flex items-start gap-2">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 mt-1 shrink-0"></span>
+                            <span>${item.text}</span>
+                        </div>
+                    `).join('')
+                    : '<p class="text-xs text-slate-400">Hakuna taarifa mpya kwenye Live Feed.</p>';
+
+                // Own Private Transactions
+                const myTxs = state.transactions.filter(t => t.memberId === m.id);
+                document.getElementById('memberOwnTxList').innerHTML = myTxs.length
+                    ? myTxs.map(t => `
+                        <div class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 text-xs flex items-center justify-between gap-2">
+                            <div>
+                                <p class="font-bold text-navy-900">${t.label} — <span class="text-emerald-700">${fmt(t.amount)}</span></p>
+                                <p class="text-[11px] text-slate-600">${t.method} • Ref: ${t.ref} • ${t.dateText}</p>
+                            </div>
+                            <button type="button" data-tx-receipt="${t.id}" class="px-2.5 py-1 rounded-lg bg-navy-900 text-white text-[10px] font-bold shrink-0">Risiti</button>
+                        </div>
+                    `).join('')
+                    : '<p class="text-xs text-slate-400">Hakuna miamala mipya iliyorekodiwa bado.</p>';
+
+                document.querySelectorAll('button[data-tx-receipt]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const tx = state.transactions.find(x => String(x.id) === btn.dataset.txReceipt);
+                        if (tx) showTxReceiptModal(tx, m);
+                    });
+                });
+
+                document.getElementById('mMonthsGrid').innerHTML = MONTHS.map(k => {
+                    const paid = Number(m.months[k] || 0);
+                    const target = k === 'm8' ? 10000 : 2000;
+                    const cls = paid >= target ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                              : paid > 0 ? 'bg-amber-50 border-amber-300 text-amber-800'
+                              : 'bg-rose-50 border-rose-200 text-rose-700';
+                    return `<div class="p-3 rounded-xl border text-center ${cls}">
+                        <p class="text-[11px] font-bold uppercase">${MONTH_SHORT[k]}</p>
+                        <p class="text-sm font-extrabold mt-0.5">${paid.toLocaleString()}</p>
+                    </div>`;
+                }).join('');
+
+                renderMemberRequests();
+                renderSharedContent();
+            }
+
+            function showTxReceiptModal(tx, m) {
+                const st = calcStats(m);
+                const waText = `RISITI YA M-KOBA NYAMBONO (2026/2027)\nMwanachama: ${m.name} (${m.id})\nMalipo: ${tx.label}\nKiasi: ${fmt(tx.amount)}\nNjia: ${tx.method} | Ref: ${tx.ref}\nTarehe: ${tx.dateText}\nBaki ya Deni Lote: ${fmt(st.totalDebt)}`;
+                openModal('Risiti Rasmi ya Muamala', `
+                    <p><strong>Mwanachama:</strong> ${m.name} (${m.id})</p>
+                    <p><strong>Malipo:</strong> ${tx.label}</p>
+                    <p><strong>Kiasi:</strong> <span class="font-extrabold text-emerald-700">${fmt(tx.amount)}</span></p>
+                    <p><strong>Njia:</strong> ${tx.method} | <strong>Ref:</strong> ${tx.ref}</p>
+                    <p><strong>Tarehe:</strong> ${tx.dateText}</p>
+                    <p><strong>Aliyerekodi:</strong> ${tx.by}</p>
+                    <p class="pt-2 font-bold text-rose-700 border-t border-slate-200">Baki ya Deni Lote: ${fmt(st.totalDebt)}</p>
+                `, waText);
+            }
+
+            function showMemberSummaryModal(m) {
+                const st = calcStats(m);
+                const waText = `M-KOBA Nyambono (2026/2027)\nMwanachama: ${m.name} (${m.id})\nJumla Michango: ${fmt(st.totalContrib)}\nDeni la Mkopo: ${fmt(st.loanDebt)}\nMalimbikizo: ${fmt(st.arrears)}\nAda/Faini: ${fmt(st.fines)}\nJumla Deni: ${fmt(st.totalDebt)}`;
+                openModal(`Muhtasari wa Akaunti — ${m.id}`, `
+                    <p><strong>Mwanachama:</strong> ${m.name} (${m.id})</p>
+                    <p><strong>Jumla ya Michango (M8–M4):</strong> ${fmt(st.totalContrib)}</p>
+                    <p><strong>Mkopo M-KOBA (Chuk / Rej):</strong> ${fmt(m.chukuliwa)} / ${fmt(m.rejeshwa)}</p>
+                    <p><strong>Deni la Mkopo:</strong> ${fmt(st.loanDebt)}</p>
+                    <p><strong>Malimbikizo ya Michango (M9–M12):</strong> ${fmt(st.arrears)}</p>
+                    <p><strong>Ada / Faini:</strong> ${fmt(st.fines)}</p>
+                    <p class="pt-2 text-base font-extrabold text-rose-700 border-t border-slate-200">Jumla ya Deni Lote: ${fmt(st.totalDebt)}</p>
+                `, waText);
+            }
+
+            document.getElementById('memberViewReceiptBtn').addEventListener('click', () => {
+                const m = state.members.find(x => x.id === currentMemberId);
+                if (m) showMemberSummaryModal(m);
+            });
+
+            document.getElementById('passportUploadBtn').addEventListener('click', () => document.getElementById('passportUploadInput').click());
+            document.getElementById('passportUploadInput').addEventListener('change', e => {
+                const file = e.target.files && e.target.files[0];
+                if (!file || !file.type.startsWith('image/')) return;
+                if (file.size > 600000) { toast('Tafadhali chagua picha ndogo (chini ya 600KB).', 'error'); return; }
+                const r = new FileReader();
+                r.onload = ev => {
+                    const m = state.members.find(x => x.id === currentMemberId);
+                    if (!m) return;
+                    m.passport = ev.target.result;
+                    saveState(); renderMemberPortal();
+                    toast('Picha ya passport imehifadhiwa!');
+                };
+                r.readAsDataURL(file);
+            });
+
+            document.getElementById('changePinForm').addEventListener('submit', e => {
+                e.preventDefault();
+                const m = state.members.find(x => x.id === currentMemberId);
+                if (!m || String(m.pin) !== document.getElementById('oldPin').value.trim()) { toast('PIN ya sasa si sahihi.', 'error'); return; }
+                if (document.getElementById('newPin').value.trim() !== document.getElementById('confirmNewPin').value.trim()) { toast('PIN mpya hazifanani.', 'error'); return; }
+                m.pin = document.getElementById('newPin').value.trim();
+                saveState(); e.target.reset();
+                toast('PIN yako imebadilishwa!');
+            });
+
+            document.getElementById('requestForm').addEventListener('submit', e => {
+                e.preventDefault();
+                const m = state.members.find(x => x.id === currentMemberId);
+                if (!m) return;
+                state.requests.unshift({
+                    id: Date.now(), memberId: m.id, memberName: m.name, date: shortDateSw(),
+                    category: document.getElementById('reqCategory').value,
+                    amount: Number(document.getElementById('reqAmount').value || 0),
+                    ref: document.getElementById('reqRef').value.trim(),
+                    message: document.getElementById('reqMessage').value.trim(),
+                    status: 'Inasubiri', reply: '', handledBy: ''
+                });
+                saveState(); e.target.reset(); renderMemberRequests();
+                toast('Ombi lako limetumwa kwa viongozi wote 4!');
+            });
+
+            function statusBadgeClass(status) {
+                if (status === 'Imetatuliwa') return 'bg-emerald-100 text-emerald-800';
+                if (status === 'Imekataliwa') return 'bg-rose-100 text-rose-800';
+                if (status === 'Inashughulikiwa') return 'bg-sky-100 text-sky-800';
+                return 'bg-amber-100 text-amber-800';
+            }
+
+            function renderMemberRequests() {
+                const mine = state.requests.filter(r => r.memberId === currentMemberId);
+                document.getElementById('memberRequestsList').innerHTML = mine.length ? mine.map(r => `
+                    <div class="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-bold text-sm text-navy-900">${r.category} <span class="text-xs font-normal text-slate-500">(${r.date})</span></span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusBadgeClass(r.status)}">${r.status}</span>
+                        </div>
+                        <p class="text-xs text-slate-700">${r.message}${r.amount ? ' • ' + fmt(r.amount) : ''}${r.ref ? ' • Ref: ' + r.ref : ''}</p>
+                        ${r.reply ? `<p class="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 p-2 rounded-lg"><strong>Jibu${r.handledBy ? ' (' + r.handledBy + ')' : ''}:</strong> ${r.reply}</p>` : ''}
+                    </div>
+                `).join('') : '<p class="text-xs text-slate-400">Hujatuma ombi lolote bado.</p>';
+            }
+
+            // ==================== LEADER PORTAL & CHART ====================
+            document.getElementById('chartModeAmountBtn').addEventListener('click', () => {
+                chartMode = 'amount';
+                document.getElementById('chartModeAmountBtn').className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-navy-900 text-white transition';
+                document.getElementById('chartModeCountBtn').className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-navy-900 transition';
+                renderChart();
+            });
+            document.getElementById('chartModeCountBtn').addEventListener('click', () => {
+                chartMode = 'count';
+                document.getElementById('chartModeCountBtn').className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-navy-900 text-white transition';
+                document.getElementById('chartModeAmountBtn').className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-navy-900 transition';
+                renderChart();
+            });
+
+            function renderChart() {
+                const stats = MONTHS.map(k => ({
+                    label: MONTH_SHORT[k],
+                    total: state.members.reduce((s, m) => s + Number(m.months[k] || 0), 0),
+                    count: state.members.filter(m => Number(m.months[k] || 0) > 0).length
+                }));
+                const isAmt = chartMode === 'amount';
+                const maxVal = isAmt ? Math.max(...stats.map(s => s.total), 62000) : 31;
+                const targetVal = isAmt ? 62000 : 31;
+                document.getElementById('chartTargetText').textContent = isAmt ? 'TSh 62,000' : '31/31 Wanachama';
+
+                const W = 720, H = 230, padL = 48, padR = 16, padT = 32, padB = 34;
+                const plotW = W - padL - padR, plotH = H - padT - padB;
+                const slot = plotW / stats.length, barW = slot * 0.56;
+                const targetY = padT + plotH - (targetVal / maxVal) * plotH;
+
+                const bars = stats.map((s, i) => {
+                    const val = isAmt ? s.total : s.count;
+                    const bh = Math.max(val > 0 ? 4 : 0, (val / maxVal) * plotH);
+                    const x = padL + i * slot + (slot - barW) / 2, y = padT + plotH - bh;
+                    return `<g>
+                        <rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="6" fill="${i === 0 && isAmt ? '#d4a017' : '#0b1f3a'}" />
+                        <text x="${x + barW / 2}" y="${y - 13}" text-anchor="middle" font-size="10" font-weight="800" fill="#0b1f3a">${isAmt ? (s.total / 1000).toFixed(0) + 'k' : `${s.count}/31`}</text>
+                        <text x="${x + barW / 2}" y="${y - 3}" text-anchor="middle" font-size="8.5" font-weight="600" fill="#64748b">${isAmt ? `${s.count}/31` : (s.total / 1000).toFixed(0) + 'k'}</text>
+                        <text x="${x + barW / 2}" y="${H - 12}" text-anchor="middle" font-size="10" font-weight="700" fill="#334155">${s.label}</text>
+                    </g>`;
+                }).join('');
+
+                document.getElementById('chartContainer').innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[540px] h-auto" role="img" aria-label="Chati ya Michango">
+                    <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1.5"/>
+                    <line x1="${padL}" y1="${targetY}" x2="${W - padR}" y2="${targetY}" stroke="#e11d48" stroke-width="1.5" stroke-dasharray="5,4"/>
+                    <text x="${padL - 6}" y="${targetY + 3}" text-anchor="end" font-size="9" font-weight="700" fill="#e11d48">${isAmt ? '62k' : '31'}</text>
+                    ${bars}
+                </svg>`;
+            }
+
+            function renderLeaderPortal() {
+                let cSum = 0, tSum = 0, rSum = 0, fSum = 0, dSum = 0;
+                state.members.forEach(m => {
+                    const st = calcStats(m);
+                    cSum += st.totalContrib; tSum += Number(m.chukuliwa || 0); rSum += Number(m.rejeshwa || 0); fSum += st.fines; dSum += st.totalDebt;
+                });
+                const pending = state.requests.filter(r => r.status === 'Inasubiri' || r.status === 'Inashughulikiwa').length;
+                document.getElementById('kpiContrib').textContent = fmt(cSum);
+                document.getElementById('kpiRepaid').textContent = fmt(rSum);
+                document.getElementById('kpiLoanTakenSub').textContent = `Mikopo: ${fmt(tSum)}`;
+                document.getElementById('kpiCash').textContent = fmt(cSum + rSum + fSum - tSum);
+                document.getElementById('kpiDebtSub').textContent = `Madeni: ${fmt(dSum)}`;
+                document.getElementById('kpiPendingReqs').textContent = String(pending);
+
+                renderChart(); renderAdminTable(); renderAdminRequests(); renderSharedContent(); renderAuditLog();
+            }
+
+            document.getElementById('payType').addEventListener('change', e => {
+                document.getElementById('payMonthWrap').classList.toggle('hidden', e.target.value !== 'mchango');
+            });
+
+            document.getElementById('paymentForm').addEventListener('submit', e => {
+                e.preventDefault();
+                const id = document.getElementById('payMember').value;
+                const type = document.getElementById('payType').value;
+                const month = document.getElementById('payMonth').value;
+                const amount = Number(document.getElementById('payAmount').value);
+                const method = document.getElementById('payMethod').value;
+                const ref = document.getElementById('payRef').value.trim() || '—';
+                const notes = document.getElementById('payNotes').value.trim();
+                const m = state.members.find(x => x.id === id);
+                if (!m || amount <= 0) return;
+
+                let label = '', feedText = '';
+                const dateText = shortDateSw();
+                if (type === 'mchango') {
+                    m.months[month] = Number(m.months[month] || 0) + amount;
+                    label = `Mchango wa ${MONTH_LABEL[month]}`;
+                    feedText = `${m.id} (${m.name}) — Amelipa ${label} • ${dateText}`;
+                } else if (type === 'rejesho') {
+                    m.rejeshwa += amount;
+                    label = 'Rejesho la Mkopo';
+                    feedText = `${m.id} (${m.name}) — Amefanya Rejesho la Mkopo • ${dateText}`;
+                } else if (type === 'mkopo') {
+                    m.chukuliwa += amount;
+                    label = 'Mkopo Mpya';
+                    feedText = `${m.id} (${m.name}) — Amepokea Mkopo Mpya • ${dateText}`;
+                } else {
+                    m.faini = Number(m.faini || 0) + amount;
+                    label = 'Ada / Faini';
+                    feedText = `${m.id} (${m.name}) — Amelipa Ada / Faini • ${dateText}`;
+                }
+
+                state.publicFeed.unshift({ id: Date.now(), text: feedText });
+                if (state.publicFeed.length > 40) state.publicFeed.pop();
+
+                const tx = { id: Date.now(), memberId: m.id, memberName: m.name, label, amount, method, ref, notes, dateText, by: activeLeader ? activeLeader.name : 'Kiongozi', type };
+                state.transactions.unshift(tx);
+                addAudit(`${label}: ${fmt(amount)} kwa ${m.name} (${m.id}) kupitia ${method} [Ref: ${ref}]`);
+                saveState();
+                e.target.reset();
+                document.getElementById('payMonthWrap').classList.remove('hidden');
+                renderLeaderPortal();
+                toast('Malipo yamehifadhiwa na kuwekwa kwenye Live Feed!');
+                showTxReceiptModal(tx, m);
+            });
+
+            document.getElementById('changeLeaderPinForm').addEventListener('submit', e => {
+                e.preventDefault();
+                if (!activeLeader) return;
+                const oldP = document.getElementById('lOldPin').value.trim();
+                const newP = document.getElementById('lNewPin').value.trim();
+                const confP = document.getElementById('lConfirmPin').value.trim();
+                if (oldP !== (state.leaderPins[activeLeader.id] || '2026')) { toast('PIN ya sasa si sahihi.', 'error'); return; }
+                if (newP !== confP) { toast('PIN mpya hazifanani.', 'error'); return; }
+                state.leaderPins[activeLeader.id] = newP;
+                addAudit('Amebadili PIN yake binafsi ya uongozi.');
+                saveState(); e.target.reset(); renderAuditLog();
+                toast('PIN yako binafsi imebadilishwa!');
+            });
+
+            document.getElementById('adminResetPinForm').addEventListener('submit', e => {
+                e.preventDefault();
+                if (!activeLeader || activeLeader.id !== 'MK-028') return;
+                const m = state.members.find(x => x.id === document.getElementById('resetTargetSelect').value);
+                if (!m) return;
+                if (m.isLeader) { state.leaderPins[m.id] = '2026'; addAudit(`Reset PIN ya kiongozi ${m.name} kwenda 2026.`); toast(`PIN ya ${m.name} imerudi 2026.`); }
+                else { m.pin = '1234'; addAudit(`Reset PIN ya mwanachama ${m.name} kwenda 1234.`); toast(`PIN ya ${m.name} imerudi 1234.`); }
+                saveState(); renderAuditLog();
+            });
+
+            function renderAdminTable() {
+                const q = document.getElementById('adminSearch').value.trim().toLowerCase();
+                document.getElementById('adminMembersTable').innerHTML = state.members
+                    .filter(m => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+                    .map(m => {
+                        const st = calcStats(m);
+                        return `<tr class="hover:bg-slate-50">
+                            <td class="py-2.5 px-3 font-mono text-xs font-bold text-slate-500">${m.id}</td>
+                            <td class="py-2.5 px-3 font-bold text-navy-900 whitespace-nowrap">${m.name}</td>
+                            <td class="py-2.5 px-3 text-right font-semibold text-emerald-700">${st.totalContrib.toLocaleString()}</td>
+                            <td class="py-2.5 px-3 text-right">${m.chukuliwa.toLocaleString()}</td>
+                            <td class="py-2.5 px-3 text-right text-emerald-700 font-semibold">${m.rejeshwa.toLocaleString()}</td>
+                            <td class="py-2.5 px-3 text-right ${st.arrears > 0 ? 'text-amber-600 font-bold' : 'text-slate-400'}">${st.arrears.toLocaleString()}</td>
+                            <td class="py-2.5 px-3 text-right ${st.fines > 0 ? 'text-purple-700 font-bold' : 'text-slate-400'}">${st.fines.toLocaleString()}</td>
+                            <td class="py-2.5 px-3 text-right font-extrabold bg-rose-50/70 ${st.totalDebt > 0 ? 'text-rose-700' : 'text-emerald-700'} whitespace-nowrap">${fmt(st.totalDebt)}</td>
+                            <td class="py-2.5 px-3 text-center"><button type="button" data-member-receipt="${m.id}" class="px-2.5 py-1 rounded-lg bg-navy-900 hover:bg-navy-700 text-white text-[11px] font-bold">Risiti</button></td>
+                        </tr>`;
+                    }).join('');
+                document.querySelectorAll('button[data-member-receipt]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const m = state.members.find(x => x.id === btn.dataset.memberReceipt);
+                        if (m) showMemberSummaryModal(m);
+                    });
+                });
+            }
+            document.getElementById('adminSearch').addEventListener('input', renderAdminTable);
+
+            function renderAdminRequests() {
+                const pending = state.requests.filter(r => r.status === 'Inasubiri' || r.status === 'Inashughulikiwa').length;
+                document.getElementById('pendingReqBadge').textContent = `${pending} Yanasubiri`;
+                const box = document.getElementById('adminRequestsList');
+                box.innerHTML = state.requests.length ? state.requests.map(r => {
+                    const waMsg = `JIBU LA OMBI - M-KOBA NYAMBONO (2026/2027)\nMwanachama: ${r.memberName} (${r.memberId})\nOmbi: ${r.category}\nHali: ${r.status}\nJibu: ${r.reply || 'Inashughulikiwa na viongozi.'}`;
+                    return `<div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-bold text-sm text-navy-900">${r.memberId} — ${r.memberName} • <span class="text-slate-600 font-medium">${r.category} (${r.date})</span></span>
+                            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${statusBadgeClass(r.status)}">${r.status}</span>
+                        </div>
+                        <p class="text-xs text-slate-700">${r.message}${r.amount ? ' • ' + fmt(r.amount) : ''}${r.ref ? ' • Ref: ' + r.ref : ''}</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <input data-reply-id="${r.id}" type="text" value="${r.reply || ''}" placeholder="Andika jibu..." class="sm:col-span-5 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs">
+                            <select data-status-id="${r.id}" class="sm:col-span-3 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">
+                                <option value="Inasubiri" ${r.status==='Inasubiri'?'selected':''}>Inasubiri</option>
+                                <option value="Inashughulikiwa" ${r.status==='Inashughulikiwa'?'selected':''}>Inashughulikiwa</option>
+                                <option value="Imetatuliwa" ${r.status==='Imetatuliwa'?'selected':''}>Imetatuliwa</option>
+                                <option value="Imekataliwa" ${r.status==='Imekataliwa'?'selected':''}>Imekataliwa</option>
+                            </select>
+                            <button type="button" data-save-req="${r.id}" class="sm:col-span-2 px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-700 text-white text-xs font-bold">Hifadhi</button>
+                            <a href="${buildWaLink(waMsg)}" target="_blank" rel="noopener" class="sm:col-span-2 text-center px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">WhatsApp</a>
+                        </div>
+                    </div>`;
+                }).join('') : '<p class="text-xs text-slate-400">Hakuna maombi ya wanachama kwa sasa.</p>';
+
+                box.querySelectorAll('button[data-save-req]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = Number(btn.dataset.saveReq);
+                        const req = state.requests.find(x => x.id === id);
+                        if (!req) return;
+                        req.reply = box.querySelector(`input[data-reply-id="${id}"]`).value.trim();
+                        req.status = box.querySelector(`select[data-status-id="${id}"]`).value;
+                        req.handledBy = activeLeader ? activeLeader.name : 'Kiongozi';
+                        addAudit(`Ombi la ${req.memberId} -> ${req.status}`);
+                        saveState(); renderLeaderPortal();
+                        toast(`Ombi limesasishwa: ${req.status}`);
+                    });
+                });
+            }
+
+            // ==================== REPORTS & BACKUP ====================
+            function downloadFile(content, filename, mime) {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+                a.download = filename; a.click();
+            }
+            document.getElementById('backupJsonBtn').addEventListener('click', () => {
+                downloadFile(JSON.stringify(state, null, 2), 'mkoba_nyambono_2026_backup.json', 'application/json');
+                toast('Backup ya JSON imepakuliwa.');
+            });
+            document.getElementById('importJsonBtn').addEventListener('click', () => document.getElementById('importJsonInput').click());
+            document.getElementById('importJsonInput').addEventListener('change', e => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+                const r = new FileReader();
+                r.onload = ev => {
+                    try {
+                        const imp = JSON.parse(ev.target.result);
+                        if (!Array.isArray(imp.members) || imp.members.length !== 31) throw new Error();
+                        state = imp; saveState(); refreshActiveViews();
+                        toast('Backup imepakiwa kikamilifu!');
+                    } catch (err) { toast('Faili la backup si sahihi.', 'error'); }
+                };
+                r.readAsText(file);
+            });
+
+            document.getElementById('downloadReportCsvBtn').addEventListener('click', () => {
+                const sel = document.getElementById('reportMonthSelect').value;
+                if (sel === 'all') {
+                    const header = ['MemberID,Jina,M8,M9,M10,M11,M12,M1,M2,M3,M4,Jumla_Michango,Chukuliwa,Rejeshwa,Malimbikizo,Faini,Jumla_Deni'];
+                    const lines = state.members.map(m => { const st = calcStats(m); return `${m.id},"${m.name}",${MONTHS.map(k => m.months[k]||0).join(',')},${st.totalContrib},${m.chukuliwa},${m.rejeshwa},${st.arrears},${st.fines},${st.totalDebt}`; });
+                    downloadFile(header.concat(lines).join('\n'), 'mkoba_nyambono_ripoti_kamili_2026.csv', 'text/csv');
+                } else {
+                    const header = [`MemberID,Jina,${MONTH_LABEL[sel]},Jumla_Deni`];
+                    const lines = state.members.map(m => `${m.id},"${m.name}",${m.months[sel]||0},${calcStats(m).totalDebt}`);
+                    downloadFile(header.concat(lines).join('\n'), `mkoba_nyambono_${sel}_2026.csv`, 'text/csv');
+                }
+                toast('Ripoti ya CSV imepakuliwa!');
+            });
+
+            document.getElementById('printReportBtn').addEventListener('click', () => {
+                const sel = document.getElementById('reportMonthSelect').value;
+                const title = sel === 'all' ? 'Ripoti Kamili ya M-KOBA (2026/2027)' : `Ripoti ya ${MONTH_LABEL[sel]} (2026/2027)`;
+                const rows = state.members.map(m => {
+                    const st = calcStats(m);
+                    return `<tr class="border-b border-slate-200"><td class="py-1 pr-2 font-mono text-[10px]">${m.id}</td><td class="py-1 pr-2 font-semibold text-[11px]">${m.name}</td><td class="py-1 text-right text-[11px]">${sel==='all'?fmt(st.totalContrib):fmt(m.months[sel]||0)}</td><td class="py-1 pl-2 text-right font-bold text-rose-700 text-[11px]">${fmt(st.totalDebt)}</td></tr>`;
+                }).join('');
+                openModal(title, `<table class="w-full text-left border-collapse"><thead><tr class="border-b-2 border-navy-900 text-[10px] uppercase"><th>ID</th><th>Jina</th><th class="text-right">${sel==='all'?'Michango':'Kiasi'}</th><th class="text-right">Deni Lote</th></tr></thead><tbody>${rows}</tbody></table>`);
+            });
+
+            // ==================== MINUTES, CALENDAR, RULES, AUDIT ====================
+            document.getElementById('minuteForm').addEventListener('submit', e => {
+                e.preventDefault();
+                const title = document.getElementById('minuteTitle').value.trim();
+                const date = document.getElementById('minuteDate').value;
+                const body = document.getElementById('minuteBody').value.trim();
+                state.minutes.unshift({ id: Date.now(), title, date, body });
+                addAudit(`Muhtasari mpya: ${title} (${date})`);
+                saveState(); e.target.reset();
+                document.getElementById('minuteDate').value = new Date().toISOString().slice(0, 10);
+                renderSharedContent(); renderAuditLog();
+                toast('Muhtasari umechapishwa!');
+            });
+
+            document.getElementById('calendarForm').addEventListener('submit', e => {
+                e.preventDefault();
+                const title = document.getElementById('calTitle').value.trim();
+                const date = document.getElementById('calDate').value;
+                const note = document.getElementById('calNote').value.trim();
+                state.calendar.unshift({ id: Date.now(), title, date, note });
+                addAudit(`Kalenda mpya: ${title} (${date})`);
+                saveState(); e.target.reset();
+                renderSharedContent(); renderAuditLog();
+                toast('Kikao kimeongezwa kwenye kalenda!');
+            });
+
+            document.getElementById('rulesForm').addEventListener('submit', e => {
+                e.preventDefault();
+                state.constitution = document.getElementById('constitutionInput').value.trim();
+                addAudit('Katiba na Kanuni zimesasishwa.');
+                saveState(); renderSharedContent(); renderAuditLog();
+                toast('Katiba imehifadhiwa!');
+            });
+
+            function renderSharedContent() {
+                document.getElementById('memberConstitutionBox').textContent = state.constitution;
+                document.getElementById('constitutionInput').value = state.constitution;
+
+                document.getElementById('memberMinutesList').innerHTML = state.minutes.map(min => `
+                    <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <h4 class="font-bold text-xs text-navy-900">${min.title}</h4>
+                            <span class="text-[10px] text-slate-500">${min.date}</span>
+                        </div>
+                        <p class="text-[11px] text-slate-700 whitespace-pre-line">${min.body}</p>
+                    </div>
+                `).join('');
+
+                document.getElementById('adminMinutesList').innerHTML = state.minutes.map(min => `
+                    <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-start justify-between gap-2">
+                        <div><p class="font-bold text-xs text-navy-900">${min.title} <span class="font-normal text-slate-500">(${min.date})</span></p></div>
+                        <button type="button" data-del-min="${min.id}" class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-bold">Futa</button>
+                    </div>
+                `).join('');
+
+                document.getElementById('memberCalendarList').innerHTML = state.calendar.length
+                    ? state.calendar.map(c => `
+                        <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-0.5">
+                            <p class="font-bold text-navy-900">${c.title}</p>
+                            <p class="text-[11px] text-gold-600 font-semibold">${c.date}</p>
+                            ${c.note ? `<p class="text-[11px] text-slate-600">${c.note}</p>` : ''}
+                        </div>
+                    `).join('')
+                    : '<p class="text-slate-400">Hakuna vikao vilivyopangwa.</p>';
+
+                document.getElementById('adminCalendarList').innerHTML = state.calendar.map(c => `
+                    <div class="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                        <div class="text-xs"><p class="font-bold text-navy-900">${c.title}</p><p class="text-[10px] text-slate-500">${c.date}</p></div>
+                        <button type="button" data-del-cal="${c.id}" class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-bold">Futa</button>
+                    </div>
+                `).join('');
+
+                document.querySelectorAll('button[data-del-min]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        state.minutes = state.minutes.filter(x => x.id !== Number(btn.dataset.delMin));
+                        addAudit('Muhtasari umefutwa.'); saveState(); renderSharedContent(); renderAuditLog();
+                        toast('Muhtasari umefutwa.');
+                    });
+                });
+                document.querySelectorAll('button[data-del-cal]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        state.calendar = state.calendar.filter(x => x.id !== Number(btn.dataset.delCal));
+                        addAudit('Kikao kimefutwa kwenye kalenda.'); saveState(); renderSharedContent(); renderAuditLog();
+                        toast('Kikao kimefutwa.');
+                    });
+                });
+            }
+
+            function renderAuditLog() {
+                document.getElementById('auditLogList').innerHTML = state.auditLog.map(a => `
+                    <div class="p-2.5 rounded-xl border border-slate-100 bg-slate-50 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <span><strong class="text-navy-900">${a.actor}:</strong> ${a.action}</span>
+                        <span class="text-[11px] text-slate-400 shrink-0">${a.time}</span>
+                    </div>
+                `).join('');
+            }
+
+            // ==================== INIT ====================
+            renderLogos();
+            populateSelects();
+            document.getElementById('minuteDate').value = new Date().toISOString().slice(0, 10);
+            document.getElementById('calDate').value = new Date().toISOString().slice(0, 10);
+        })();
+    </script>
+</body>
+</html>
+```

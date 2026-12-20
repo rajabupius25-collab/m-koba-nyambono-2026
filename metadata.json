@@ -1,0 +1,6 @@
+{
+  "name": "M-KOBA Nyambono (NYASECO) | 2026/2027",
+  "description": "Mfumo wa usimamizi wa M-KOBA Nyambono (NYASECO) kwa mzunguko wa 2026/2027: michango ya wanachama 31, mikopo, marejesho, risiti, ripoti na utawala.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,305 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized M-KOBA leader allowed to publish real-time announcements and governance records.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the authorized leader."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Verified email address of the authorized leader."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Leader display name."
+        },
+        "memberId": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^MK-[0-9]{3}$",
+          "description": "M-KOBA member identifier."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["chairperson", "leader"],
+          "description": "Leadership role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["uid", "email", "displayName", "memberId", "role", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Public group notice or update broadcast by M-KOBA leaders to all members in real time.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short headline for the announcement."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Full notice body in Swahili or English."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Taarifa", "Kikao", "Malipo", "Dharura"],
+          "description": "Notice category."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the announcement stays pinned at the top."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag required to be true for member list queries."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Name of the leader publishing the notice."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the publishing leader."
+        },
+        "dateText": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Readable short Swahili date label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update."
+        }
+      },
+      "required": [
+        "title",
+        "body",
+        "category",
+        "pinned",
+        "isPublic",
+        "authorName",
+        "authorUid",
+        "dateText",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicFeedEntry": {
+      "title": "PublicFeedEntry",
+      "description": "Privacy-safe activity entry containing no amounts or debts.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Privacy-safe message confirming a payment or repayment without revealing sums."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag for member feed queries."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the leader who recorded the event."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        }
+      },
+      "required": ["text", "isPublic", "authorUid", "createdAt"]
+    },
+    "MeetingMinute": {
+      "title": "MeetingMinute",
+      "description": "Published meeting minute summary for all members.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Meeting title."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Meeting date in YYYY-MM-DD format."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Meeting summary text."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag for member queries."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Publishing leader UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update."
+        }
+      },
+      "required": ["title", "date", "body", "isPublic", "authorUid", "createdAt", "updatedAt"]
+    },
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "Scheduled M-KOBA meeting or group event.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Event title."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Event date in YYYY-MM-DD format."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Location or brief note."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag for member queries."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Publishing leader UID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update."
+        }
+      },
+      "required": ["title", "date", "note", "isPublic", "authorUid", "createdAt", "updatedAt"]
+    },
+    "GroupConstitution": {
+      "title": "GroupConstitution",
+      "description": "Shared constitution and group bylaws document.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000,
+          "description": "Full text of the group constitution and rules."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Name of leader who last updated the constitution."
+        },
+        "authorUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of leader who updated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on update."
+        }
+      },
+      "required": ["text", "isPublic", "updatedBy", "authorUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized Google-authenticated leaders who can broadcast announcements and governance updates."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Real-time announcements posted by leaders for all 31 members."
+    },
+    "/publicFeed/{feedId}": {
+      "schema": { "$ref": "#/entities/PublicFeedEntry" },
+      "description": "Privacy-safe real-time feed confirming member activity without amounts or debts."
+    },
+    "/minutes/{minuteId}": {
+      "schema": { "$ref": "#/entities/MeetingMinute" },
+      "description": "Published meeting minutes visible to all members."
+    },
+    "/calendar/{eventId}": {
+      "schema": { "$ref": "#/entities/CalendarEvent" },
+      "description": "Upcoming meeting calendar visible to all members."
+    },
+    "/groupSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/GroupConstitution" },
+      "description": "Group-wide constitution text (document ID: constitution)."
+    }
+  }
+}

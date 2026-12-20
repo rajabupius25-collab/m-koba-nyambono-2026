@@ -1,0 +1,221 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapChairperson() {
+      return isVerifiedEmail() && request.auth.token.email == 'rajabupius25@gmail.com';
+    }
+
+    function isLeaderAdmin() {
+      return isBootstrapChairperson() ||
+        (isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'memberId', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'memberId', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.memberId is string && data.memberId.size() <= 20 && data.memberId.matches('^MK-[0-9]{3}$')
+        && data.role is string && data.role in ['chairperson', 'leader']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'body', 'category', 'pinned', 'isPublic', 'authorName', 'authorUid', 'dateText', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'body', 'category', 'pinned', 'isPublic', 'authorName', 'authorUid', 'dateText', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.category is string && data.category in ['Taarifa', 'Kikao', 'Malipo', 'Dharura']
+        && data.pinned is bool
+        && data.isPublic is bool
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorUid is string && isValidId(data.authorUid) && data.authorUid == request.auth.uid
+        && data.dateText is string && data.dateText.size() >= 1 && data.dateText.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementUpdate(data) {
+      return data.keys().hasAll(['title', 'body', 'category', 'pinned', 'isPublic', 'authorName', 'authorUid', 'dateText', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'body', 'category', 'pinned', 'isPublic', 'authorName', 'authorUid', 'dateText', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.category is string && data.category in ['Taarifa', 'Kikao', 'Malipo', 'Dharura']
+        && data.pinned is bool
+        && data.isPublic is bool
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.dateText is string && data.dateText.size() >= 1 && data.dateText.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicFeed(data) {
+      return data.keys().hasAll(['text', 'isPublic', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['text', 'isPublic', 'authorUid', 'createdAt'])
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.isPublic is bool
+        && data.authorUid is string && isValidId(data.authorUid) && data.authorUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMinute(data) {
+      return data.keys().hasAll(['title', 'date', 'body', 'isPublic', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'date', 'body', 'isPublic', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 4000
+        && data.isPublic is bool
+        && data.authorUid is string && isValidId(data.authorUid) && data.authorUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarEvent(data) {
+      return data.keys().hasAll(['title', 'date', 'note', 'isPublic', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'date', 'note', 'isPublic', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.note is string && data.note.size() <= 500
+        && data.isPublic is bool
+        && data.authorUid is string && isValidId(data.authorUid) && data.authorUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConstitution(data) {
+      return data.keys().hasAll(['text', 'isPublic', 'updatedBy', 'authorUid', 'updatedAt'])
+        && data.keys().hasOnly(['text', 'isPublic', 'updatedBy', 'authorUid', 'updatedAt'])
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 8000
+        && data.isPublic is bool
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120
+        && data.authorUid is string && isValidId(data.authorUid) && data.authorUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== CONNECTIVITY CHECK ====================
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // ==================== ADMINS (PII ISOLATED) ====================
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isBootstrapChairperson() || (isVerifiedEmail() && request.auth.uid == uid));
+      allow list: if isBootstrapChairperson();
+      allow create: if isValidId(uid) && isBootstrapChairperson()
+        && isValidAdminUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isBootstrapChairperson()
+        && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'memberId', 'role', 'email', 'updatedAt']);
+      allow delete: if isValidId(uid) && isBootstrapChairperson() && uid != request.auth.uid;
+    }
+
+    // ==================== PUBLIC LEADER ANNOUNCEMENTS ====================
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isValidId(announcementId) && isLeaderAdmin()
+        && isValidAnnouncement(incoming())
+        && incoming().isPublic == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(announcementId) && isLeaderAdmin()
+        && isValidAnnouncementUpdate(incoming())
+        && incoming().isPublic == true
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'pinned', 'updatedAt']);
+      allow delete: if isValidId(announcementId) && isLeaderAdmin();
+    }
+
+    // ==================== PRIVACY-SAFE LIVE FEED ====================
+    match /publicFeed/{feedId} {
+      allow get: if isValidId(feedId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isValidId(feedId) && isLeaderAdmin()
+        && isValidPublicFeed(incoming())
+        && incoming().isPublic == true
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(feedId) && isLeaderAdmin();
+    }
+
+    // ==================== MEETING MINUTES ====================
+    match /minutes/{minuteId} {
+      allow get: if isValidId(minuteId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isValidId(minuteId) && isLeaderAdmin()
+        && isValidMinute(incoming())
+        && incoming().isPublic == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(minuteId) && isLeaderAdmin();
+    }
+
+    // ==================== CALENDAR EVENTS ====================
+    match /calendar/{eventId} {
+      allow get: if isValidId(eventId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+      allow create: if isValidId(eventId) && isLeaderAdmin()
+        && isValidCalendarEvent(incoming())
+        && incoming().isPublic == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isLeaderAdmin();
+    }
+
+    // ==================== GROUP CONSTITUTION ====================
+    match /groupSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'constitution' && (resource == null || existing().isPublic == true);
+      allow list: if false;
+      allow create: if isValidId(settingId) && settingId == 'constitution' && isLeaderAdmin()
+        && isValidConstitution(incoming())
+        && incoming().isPublic == true
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && settingId == 'constitution' && isLeaderAdmin()
+        && isValidConstitution(incoming())
+        && incoming().isPublic == true
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedBy', 'authorUid', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

@@ -4,8 +4,10 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LeaderPortal } from './components/LeaderPortal';
 import { LoginScreen } from './components/LoginScreen';
 import { MemberPortal } from './components/MemberPortal';
+import { PoliciesModal, type PolicyTab } from './components/PoliciesModal';
 import { ReceiptModal } from './components/ReceiptModal';
 import { ToastContainer } from './components/ToastContainer';
+import { LanguageProvider } from './lib/i18n';
 import {
   calcMemberStats,
   fmtTSh,
@@ -18,10 +20,14 @@ import {
 } from './data/store';
 import {
   auth,
+  clearGmailAccessToken,
   deleteAnnouncementFromCloud,
   deleteCalendarEventFromCloud,
   deleteFeedEntryFromCloud,
   deleteMinuteFromCloud,
+  getGmailAccessToken,
+  isAuthSignInInProgress,
+  mapGoogleAuthErrorMessage,
   publishAnnouncementToCloud,
   publishCalendarEventToCloud,
   publishFeedEntryToCloud,
@@ -38,11 +44,18 @@ import {
   toggleAnnouncementPinInCloud,
   updateAnnouncementInCloud,
 } from './lib/firebase';
+import { fetchServerEmailStatus, type ServerEmailStatus } from './lib/emailService';
+import {
+  buildTransactionEventKey,
+  findDuplicateTransaction,
+} from './lib/paymentSmsParser';
 import {
   INACTIVITY_TIMEOUT_MS,
   isValidPinFormat,
+  sanitizeEmail,
   sanitizeImageSrc,
   sanitizeImportedState,
+  sanitizePhone,
 } from './lib/security';
 import type { AnnouncementUpdatePayload } from './components/AnnouncementsBoard';
 import type {
@@ -81,7 +94,14 @@ export default function App() {
   const [activeLeaderId, setActiveLeaderId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [modalDoc, setModalDoc] = useState<PrintableDocument | null>(null);
+  const [openPolicyTab, setOpenPolicyTab] = useState<PolicyTab | null>(null);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [gmailConnected, setGmailConnected] = useState(false);
+  const [gmailConnecting, setGmailConnecting] = useState(false);
+  const [serverEmailStatus, setServerEmailStatus] = useState<ServerEmailStatus>({
+    configured: false,
+    provider: 'none',
+  });
   const [lastSeenAnnMs, setLastSeenAnnMs] = useState<number>(() => readLastSeenMs());
 
   const initialCloudLoadRef = useRef(true);
@@ -172,11 +192,29 @@ export default function App() {
 
   // Boot Firebase connectivity check & auth listener
   useEffect(() => {
-    void testConnection();
+    let active = true;
+    void testConnection().catch(() => {});
+    void fetchServerEmailStatus()
+      .then((status) => {
+        if (active) setServerEmailStatus(status);
+      })
+      .catch(() => {});
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       setCloudUser(user);
+      if (!user && !isAuthSignInInProgress()) {
+        clearGmailAccessToken();
+        setGmailConnected(false);
+      }
     });
-    return unsubAuth;
+    const syncTokenExpiry = () => {
+      setGmailConnected((prev) => (prev ? Boolean(getGmailAccessToken()) : false));
+    };
+    window.addEventListener('focus', syncTokenExpiry);
+    return () => {
+      active = false;
+      unsubAuth();
+      window.removeEventListener('focus', syncTokenExpiry);
+    };
   }, []);
 
   // Real-time Firestore listeners so every member receives leader updates instantly
@@ -327,21 +365,62 @@ export default function App() {
   const handleLogout = () => {
     setCurrentMemberId(null);
     setActiveLeaderId(null);
+    setGmailConnected(false);
+    if (auth.currentUser) {
+      void signOutLeaderGoogle().catch(() => {
+        clearGmailAccessToken();
+      });
+    }
   };
 
-  const handleConnectCloud = async () => {
+  const handleConnectCloud = async (options?: {
+    preferCurrentEmail?: boolean;
+  }): Promise<boolean> => {
+    if (gmailConnecting) {
+      showToast('Dirisha la kuingia Google tayari limefunguliwa. Subiri kidogo.', 'info');
+      return false;
+    }
+    setGmailConnecting(true);
     try {
-      const user = await signInLeaderWithGoogle();
-      showToast(`Umeunganisha Cloud Sync kama ${user.email || user.displayName}!`);
-    } catch {
-      showToast('Imeshindikana kuunganisha Google Sync. Jaribu tena.', 'error');
+      const { user, hasGmailToken, gmailIssue } = await signInLeaderWithGoogle({
+        forceConsent: true,
+        preferCurrentEmail: Boolean(options?.preferCurrentEmail),
+      });
+      setGmailConnected(hasGmailToken);
+      if (hasGmailToken) {
+        showToast(`Umeunganisha Google Sync & Gmail kama ${user.email || user.displayName}!`);
+        return true;
+      }
+      if (gmailIssue === 'scope_missing') {
+        showToast(
+          'Umeingia Google, lakini ruhusa ya kutuma Gmail haikutolewa. Bonyeza "Washa Gmail" na uweke tiki kwenye ruhusa ya Gmail.',
+          'error'
+        );
+      } else {
+        showToast(
+          'Google haikurudisha ruhusa ya Gmail. Jaribu kubonyeza "Washa Gmail" tena.',
+          'error'
+        );
+      }
+      return false;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      console.error('Google/Gmail connect error:', code || err, window.location.hostname);
+      showToast(mapGoogleAuthErrorMessage(err), 'error');
+      return false;
+    } finally {
+      setGmailConnecting(false);
     }
   };
 
   const handleDisconnectCloud = async () => {
     try {
       await signOutLeaderGoogle();
-      showToast('Cloud Sync imetenganishwa.', 'info');
+      setGmailConnected(false);
+      showToast('Cloud Sync na Gmail vimetenganishwa.', 'info');
     } catch {
       showToast('Hitilafu wakati wa kutenganisha.', 'error');
     }
@@ -537,6 +616,24 @@ export default function App() {
     showToast('Picha ya passport imepangwa na kuhifadhiwa!');
   };
 
+  const handleUpdateContact = (memberId: string, phone: string, email: string) => {
+    const cleanPhone = sanitizePhone(phone);
+    const cleanEmail = sanitizeEmail(email);
+    setState((prev) => ({
+      ...prev,
+      members: prev.members.map((m) =>
+        m.id === memberId
+          ? {
+              ...m,
+              phone: cleanPhone || undefined,
+              email: cleanEmail || undefined,
+            }
+          : m
+      ),
+    }));
+    showToast('Mawasiliano yako (Simu / Email) yamehifadhiwa!');
+  };
+
   const handleChangeMemberPin = (memberId: string, oldPin: string, newPin: string): boolean => {
     const cleanedNew = newPin.trim();
     if (!isValidPinFormat(cleanedNew)) {
@@ -584,17 +681,69 @@ export default function App() {
     method: PaymentMethod;
     ref: string;
     notes: string;
-  }) => {
+    senderPhone?: string;
+    groupName?: string;
+    txDateTime?: string;
+    txKey?: string;
+    smsHash?: string;
+  }): boolean => {
     const target = state.members.find((m) => m.id === payload.memberId);
-    if (!target) return;
+    if (!target) return false;
 
-    const dateText = shortDateSw();
+    const cleanRef = payload.ref.trim() || '—';
+    const cleanPhone = sanitizePhone(payload.senderPhone);
+    const cleanGroup = (payload.groupName || '').trim().slice(0, 80);
+    const cleanDateTime = (payload.txDateTime || '').trim().slice(0, 40);
+    const dateText = cleanDateTime || shortDateSw();
+    const computedTxKey =
+      payload.txKey ||
+      buildTransactionEventKey({
+        senderPhone: cleanPhone || target.phone,
+        memberId: target.id,
+        amount: payload.amount,
+        dateText: cleanDateTime,
+      });
+
+    const duplicate = findDuplicateTransaction(state.transactions, {
+      ref: cleanRef,
+      smsHash: payload.smsHash,
+      txKey: computedTxKey,
+      senderPhone: cleanPhone,
+      memberId: target.id,
+      amount: payload.amount,
+      dateText: cleanDateTime,
+    });
+    if (duplicate) {
+      const existing = duplicate.matchedTx;
+      const reasonText =
+        duplicate.reason === 'sms'
+          ? 'Ujumbe huu wa muamala tayari ulishaingizwa'
+          : duplicate.reason === 'event'
+            ? 'Muamala huu (simu/kiasi/tarehe & muda) tayari ulishaingizwa'
+            : `Msimbo wa muamala (${cleanRef}) tayari ulishaingizwa`;
+      showToast(
+        `MUAMALA UMEKATALIWA: ${reasonText} kwa ${existing.memberName} (${existing.memberId}) — ${fmtTSh(existing.amount)} tarehe ${existing.dateText}.`,
+        'error'
+      );
+      setState((prev) => ({
+        ...prev,
+        auditLog: [
+          makeAuditEntry(
+            `[ULINZI] Jaribio la kurudia muamala limekataliwa (${duplicate.reason}: ${cleanRef}) kwa ${target.name} (${target.id})`
+          ),
+          ...prev.auditLog,
+        ].slice(0, 80),
+      }));
+      return false;
+    }
+
     let label = '';
     let feedText = '';
 
-    const updatedMember = {
+    const updatedMember: Member = {
       ...target,
       months: { ...target.months },
+      ...(!target.phone && cleanPhone ? { phone: cleanPhone } : {}),
     };
 
     if (payload.type === 'mchango') {
@@ -623,12 +772,17 @@ export default function App() {
       label,
       amount: payload.amount,
       method: payload.method,
-      ref: payload.ref,
+      ref: cleanRef,
       notes: payload.notes,
       dateText,
       by: activeLeader ? activeLeader.name : 'Kiongozi',
       type: payload.type,
       month: payload.type === 'mchango' ? payload.month : undefined,
+      ...(cleanPhone ? { senderPhone: cleanPhone } : {}),
+      ...(cleanGroup ? { groupName: cleanGroup } : {}),
+      ...(cleanDateTime ? { txDateTime: cleanDateTime } : {}),
+      ...(computedTxKey ? { txKey: computedTxKey } : {}),
+      ...(payload.smsHash ? { smsHash: payload.smsHash } : {}),
     };
 
     setState((prev) => ({
@@ -638,7 +792,7 @@ export default function App() {
       transactions: [tx, ...prev.transactions],
       auditLog: [
         makeAuditEntry(
-          `${label}: ${fmtTSh(payload.amount)} kwa ${target.name} (${target.id}) kupitia ${payload.method} [Ref: ${payload.ref}]`
+          `${label}: ${fmtTSh(payload.amount)} kwa ${target.name} (${target.id}) kupitia ${payload.method}${cleanGroup ? ` [${cleanGroup}]` : ''} [Ref: ${cleanRef}]`
         ),
         ...prev.auditLog,
       ].slice(0, 80),
@@ -657,8 +811,9 @@ export default function App() {
       kind: 'tx-receipt',
       tx,
       member: updatedMember,
-      waText: `RISITI YA M-KOBA NYAMBONO (2026/2027)\nMwanachama: ${updatedMember.name} (${updatedMember.id})\nMalipo: ${tx.label}\nKiasi: ${fmtTSh(tx.amount)}\nNjia: ${tx.method} | Ref: ${tx.ref}\nTarehe: ${tx.dateText}\nBaki ya Deni Lote: ${fmtTSh(st.totalDebt)}`,
+      waText: `RISITI YA M-KOBA NYAMBONO (2026/2027)\nMwanachama: ${updatedMember.name} (${updatedMember.id})${cleanPhone ? `\nSimu: ${cleanPhone}` : ''}\nMalipo: ${tx.label}\nKiasi: ${fmtTSh(tx.amount)}${cleanGroup ? `\nKikundi: ${cleanGroup}` : ''}\nNjia: ${tx.method}${cleanRef !== '—' ? ` | Ref: ${tx.ref}` : ''}\nTarehe: ${tx.dateText}\nBaki ya Deni Lote: ${fmtTSh(st.totalDebt)}`,
     });
+    return true;
   };
 
   const handleUpdateMember = (updated: Member) => {
@@ -685,6 +840,20 @@ export default function App() {
     if (!oldTx) return;
     const target = state.members.find((m) => m.id === oldTx.memberId);
     if (!target) return;
+
+    const duplicateRef = findDuplicateTransaction(
+      state.transactions,
+      { ref: updates.ref },
+      txId
+    );
+    if (duplicateRef) {
+      const existing = duplicateRef.matchedTx;
+      showToast(
+        `Imekataliwa: Msimbo (${updates.ref}) tayari unatumika na ${existing.memberName} (${existing.dateText}).`,
+        'error'
+      );
+      return;
+    }
 
     const updatedMember: Member = {
       ...target,
@@ -1038,6 +1207,9 @@ export default function App() {
       return false;
     }
 
+    const cleanPhone = sanitizePhone(payload.phone);
+    const cleanEmail = sanitizeEmail(payload.email);
+
     const newMember: Member = {
       id: cleanedId,
       name: cleanedName,
@@ -1059,6 +1231,8 @@ export default function App() {
       pin: cleanedPin,
       passport: '',
       isLeader: payload.isLeader,
+      ...(cleanPhone ? { phone: cleanPhone } : {}),
+      ...(cleanEmail ? { email: cleanEmail } : {}),
     };
 
     setState((prev) => ({
@@ -1185,7 +1359,8 @@ export default function App() {
   };
 
   return (
-    <ErrorBoundary>
+    <LanguageProvider>
+      <ErrorBoundary>
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       <ReceiptModal
         doc={modalDoc}
@@ -1193,23 +1368,53 @@ export default function App() {
         members={state.members}
         onClose={() => setModalDoc(null)}
       />
+      <PoliciesModal
+        activeTab={openPolicyTab}
+        onChangeTab={setOpenPolicyTab}
+        onClose={() => setOpenPolicyTab(null)}
+      />
 
       {!currentMember && !activeLeader && (
         <LoginScreen
           members={state.members}
           logo={state.logo}
-          leaderPins={state.leaderPins}
-          onMemberLogin={(m) => {
+          onMemberLogin={(m, opts) => {
             setCurrentMemberId(m.id);
             setActiveLeaderId(null);
+            setState((prev) => ({
+              ...prev,
+              auditLog: [
+                {
+                  id: Date.now() + Math.floor(Math.random() * 1000),
+                  time: new Date().toLocaleString('sw-TZ'),
+                  actor: `${m.name} (${m.id})`,
+                  action: `Ameingia kwenye mfumo (${opts?.viaEmail ? 'Email' : 'Akaunti'}).`,
+                },
+                ...prev.auditLog,
+              ].slice(0, 80),
+            }));
             showToast(`Karibu, ${m.name}!`);
           }}
-          onLeaderLogin={(l) => {
+          onLeaderLogin={(l, opts) => {
             setActiveLeaderId(l.id);
             setCurrentMemberId(null);
+            setState((prev) => ({
+              ...prev,
+              auditLog: [
+                {
+                  id: Date.now() + Math.floor(Math.random() * 1000),
+                  time: new Date().toLocaleString('sw-TZ'),
+                  actor: `${l.name} (${l.id})`,
+                  action: `Kiongozi ameingia kwenye dashibodi (${opts?.viaEmail ? 'Email' : 'Akaunti'}).`,
+                },
+                ...prev.auditLog,
+              ].slice(0, 80),
+            }));
             showToast(`Karibu Kiongozi ${l.name}!`);
           }}
+          onOpenPolicy={setOpenPolicyTab}
           onError={(msg) => showToast(msg, 'error')}
+          onInfo={(msg) => showToast(msg, 'info')}
         />
       )}
 
@@ -1221,7 +1426,9 @@ export default function App() {
           onMarkAnnouncementsRead={markAnnouncementsRead}
           onLogout={handleLogout}
           onOpenDoc={setModalDoc}
+          onOpenPolicy={setOpenPolicyTab}
           onUpdatePassport={handleUpdatePassport}
+          onUpdateContact={handleUpdateContact}
           onChangePin={handleChangeMemberPin}
           onSubmitRequest={handleSubmitRequest}
           onToast={showToast}
@@ -1233,10 +1440,21 @@ export default function App() {
           leader={activeLeader}
           state={state}
           cloudUser={cloudUser}
-          onConnectCloud={() => void handleConnectCloud()}
+          gmailConnected={gmailConnected}
+          gmailConnecting={gmailConnecting}
+          serverEmailStatus={serverEmailStatus}
+          onConnectCloud={() => void handleConnectCloud({ preferCurrentEmail: false })}
+          onConnectGmail={(preferCurrentEmail = true) =>
+            handleConnectCloud({ preferCurrentEmail })
+          }
+          onGmailAuthLost={() => {
+            clearGmailAccessToken();
+            setGmailConnected(false);
+          }}
           onDisconnectCloud={() => void handleDisconnectCloud()}
           onLogout={handleLogout}
           onOpenDoc={setModalDoc}
+          onOpenPolicy={setOpenPolicyTab}
           onPublishAnnouncement={handlePublishAnnouncement}
           onUpdateAnnouncement={handleUpdateAnnouncement}
           onToggleAnnouncementPin={handleToggleAnnouncementPin}
@@ -1262,6 +1480,7 @@ export default function App() {
           onToast={showToast}
         />
       )}
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </LanguageProvider>
   );
 }

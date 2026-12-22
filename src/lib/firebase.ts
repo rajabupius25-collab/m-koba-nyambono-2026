@@ -1,7 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
@@ -34,8 +38,110 @@ import type {
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
+
+function createGoogleProvider(options?: {
+  forceConsent?: boolean;
+  loginHint?: string | null;
+}): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(GMAIL_SEND_SCOPE);
+  if (options?.loginHint) {
+    provider.setCustomParameters({
+      login_hint: options.loginHint,
+      prompt: 'consent',
+    });
+  } else {
+    provider.setCustomParameters({
+      prompt: options?.forceConsent ? 'select_account consent' : 'select_account',
+    });
+  }
+  return provider;
+}
+
+// Kept strictly in memory — never persisted to localStorage or sessionStorage
+let cachedGmailAccessToken: string | null = null;
+let cachedGmailTokenExpiresAt = 0;
+let isGoogleSigningIn = false;
+
+export function getGmailAccessToken(): string | null {
+  if (!cachedGmailAccessToken) return null;
+  if (cachedGmailTokenExpiresAt > 0 && Date.now() >= cachedGmailTokenExpiresAt) {
+    cachedGmailAccessToken = null;
+    cachedGmailTokenExpiresAt = 0;
+    return null;
+  }
+  return cachedGmailAccessToken;
+}
+
+export function clearGmailAccessToken(): void {
+  cachedGmailAccessToken = null;
+  cachedGmailTokenExpiresAt = 0;
+}
+
+export function isAuthSignInInProgress(): boolean {
+  return isGoogleSigningIn;
+}
+
+async function verifyGmailScope(accessToken: string): Promise<'ok' | 'scope_missing'> {
+  try {
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+    );
+    if (!res.ok) {
+      return 'ok';
+    }
+    const info = (await res.json()) as { scope?: string; expires_in?: string | number };
+    const scopes = String(info.scope || '').split(/\s+/);
+    const expiresInSec = Number(info.expires_in || 0);
+    if (expiresInSec > 120) {
+      cachedGmailTokenExpiresAt = Date.now() + (expiresInSec - 60) * 1000;
+    } else {
+      cachedGmailTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+    }
+    if (!scopes.includes(GMAIL_SEND_SCOPE)) {
+      return 'scope_missing';
+    }
+    return 'ok';
+  } catch {
+    cachedGmailTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+    return 'ok';
+  }
+}
+
+export function mapGoogleAuthErrorMessage(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const message = error instanceof Error ? error.message : '';
+
+  if (code === 'auth/popup-blocked') {
+    return 'Kivinjari kimezuia dirisha la Google (pop-up). Ruhusu pop-ups kwenye kivinjari chako kisha bonyeza "Washa Gmail" tena.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Umefunga dirisha la Google kabla ya kukamilisha. Bonyeza "Washa Gmail" na ukubali ruhusa ya Gmail.';
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return 'Dirisha la kuingia Google tayari limefunguliwa. Kamilisha au funga dirisha hilo kisha jaribu tena.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Anwani hii ya tovuti haijaruhusiwa bado kwenye mipangilio ya Firebase Auth (Authorized Domains).';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Imeshindikana kufikia Google/Firebase. Hakikisha una intaneti, zima ad-blocker au VPN ikiwa ipo, kisha jaribu tena kwenye Chrome au Safari.';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'Akaunti hii ya barua pepe tayari inatumia njia nyingine ya kuingia.';
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return 'Kivinjari hiki hakiruhusu dirisha la kuingia Google hapa. Fungua mfumo kwenye Chrome/Safari nje ya programu nyingine.';
+  }
+  if (message === 'GMAIL_SCOPE_MISSING') {
+    return 'Umeingia Google, lakini ruhusa ya kutuma Gmail haikutolewa. Bonyeza "Washa Gmail" na uweke tiki kwenye ruhusa ya Gmail.';
+  }
+  return 'Imeshindikana kuunganisha Google / Gmail. Ruhusu pop-ups na ujaribu tena.';
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -101,13 +207,235 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-export async function signInLeaderWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+export async function signInLeaderWithGoogle(options?: {
+  forceConsent?: boolean;
+  preferCurrentEmail?: boolean;
+}): Promise<{
+  user: User;
+  hasGmailToken: boolean;
+  gmailIssue?: 'scope_missing' | 'no_token';
+}> {
+  if (isGoogleSigningIn) {
+    const busyErr = new Error('SIGN_IN_IN_PROGRESS') as Error & { code?: string };
+    busyErr.code = 'auth/cancelled-popup-request';
+    throw busyErr;
+  }
+  isGoogleSigningIn = true;
+  try {
+    const loginHint =
+      options?.preferCurrentEmail && auth.currentUser?.email
+        ? auth.currentUser.email
+        : null;
+    const provider = createGoogleProvider({
+      forceConsent: options?.forceConsent ?? true,
+      loginHint,
+    });
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken || null;
+
+    if (!accessToken) {
+      clearGmailAccessToken();
+      return {
+        user: result.user,
+        hasGmailToken: false,
+        gmailIssue: 'no_token',
+      };
+    }
+
+    const scopeStatus = await verifyGmailScope(accessToken);
+    if (scopeStatus === 'scope_missing') {
+      clearGmailAccessToken();
+      return {
+        user: result.user,
+        hasGmailToken: false,
+        gmailIssue: 'scope_missing',
+      };
+    }
+
+    cachedGmailAccessToken = accessToken;
+    return {
+      user: result.user,
+      hasGmailToken: true,
+    };
+  } finally {
+    isGoogleSigningIn = false;
+  }
 }
 
 export async function signOutLeaderGoogle(): Promise<void> {
+  clearGmailAccessToken();
   await signOut(auth);
+}
+
+export async function getCurrentIdToken(): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  const result = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+  return result.user;
+}
+
+export async function registerWithEmail(email: string, password: string): Promise<User> {
+  const result = await createUserWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+  try {
+    await sendEmailVerification(result.user);
+  } catch {
+    // User can still verify later if sending verification fails temporarily
+  }
+  return result.user;
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+}
+
+export async function resendCurrentEmailVerification(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('NO_CURRENT_USER');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export function mapEmailAuthErrorMessage(error: unknown, lang: 'sw' | 'en' = 'sw'): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const en = lang === 'en';
+
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return en
+        ? 'Incorrect email address or password.'
+        : 'Barua pepe au neno la siri (password) si sahihi.';
+    case 'auth/invalid-email':
+      return en
+        ? 'Please enter a valid email address.'
+        : 'Barua pepe uliyoingiza si sahihi.';
+    case 'auth/email-already-in-use':
+      return en
+        ? 'This email is already registered. Choose "Sign In" or use "Forgot password?".'
+        : 'Barua pepe hii tayari imesajiliwa. Chagua "Ingia" au tumia "Umesahau password?".';
+    case 'auth/weak-password':
+      return en
+        ? 'Password is too short. Use at least 6 characters.'
+        : 'Neno la siri ni fupi sana. Tumia angalau herufi/namba 6.';
+    case 'auth/too-many-requests':
+      return en
+        ? 'Too many attempts. Please wait a moment and try again.'
+        : 'Umejaribu mara nyingi kwa muda mfupi. Subiri kidogo kabla ya kujaribu tena.';
+    case 'auth/operation-not-allowed':
+      return en
+        ? 'Email & Password sign-in is not enabled yet in Firebase Console (Authentication → Sign-in method → Email/Password).'
+        : 'Njia ya Email na Password haijawashwa bado kwenye Firebase Console (Authentication → Sign-in method → Email/Password).';
+    case 'auth/network-request-failed':
+      return en
+        ? 'Could not reach the sign-in service. Check your internet connection and try again.'
+        : 'Imeshindikana kufikia huduma ya kuingia. Hakikisha una intaneti kisha jaribu tena.';
+    case 'auth/user-disabled':
+      return en
+        ? 'This account has been disabled. Please contact the chairperson.'
+        : 'Akaunti hii imefungwa kwa muda. Wasiliana na mwenyekiti.';
+    default:
+      return en
+        ? 'Could not complete the email & password request. Please try again.'
+        : 'Imeshindikana kukamilisha ombi la barua pepe na password. Jaribu tena.';
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function encodeMimeSubject(subject: string): string {
+  const cleaned = subject.replace(/[\r\n]/g, ' ').trim();
+  const bytes = new TextEncoder().encode(cleaned);
+  return `=?UTF-8?B?${bytesToBase64(bytes)}?=`;
+}
+
+export async function sendEmailViaGmail(params: {
+  to: string;
+  subject: string;
+  body: string;
+}): Promise<void> {
+  const token = getGmailAccessToken();
+  if (!token) {
+    throw new Error('GMAIL_AUTH_REQUIRED');
+  }
+  const safeTo = params.to.replace(/[\r\n]/g, '').trim();
+  if (!safeTo || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(safeTo)) {
+    throw new Error('Barua pepe ya mpokeaji si sahihi.');
+  }
+
+  const normalizedBody = params.body.replace(/\r?\n/g, '\r\n');
+
+  const mime = [
+    `To: ${safeTo}`,
+    `Subject: ${encodeMimeSubject(params.subject)}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    normalizedBody,
+  ].join('\r\n');
+
+  const raw = toBase64Url(mime);
+
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ raw }),
+  });
+
+  if (res.status === 401) {
+    clearGmailAccessToken();
+    throw new Error('GMAIL_AUTH_REQUIRED');
+  }
+
+  if (res.status === 403) {
+    const errText = await res.text().catch(() => '');
+    const lower = errText.toLowerCase();
+    if (
+      lower.includes('service_disabled') ||
+      lower.includes('accessnotconfigured') ||
+      lower.includes('has not been used in project') ||
+      lower.includes('gmail api')
+    ) {
+      throw new Error('GMAIL_API_DISABLED');
+    }
+    if (lower.includes('ratelimitexceeded') || lower.includes('dailylimitexceeded')) {
+      throw new Error('GMAIL_RATE_LIMIT');
+    }
+    clearGmailAccessToken();
+    throw new Error('GMAIL_SCOPE_MISSING');
+  }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(errText || `Imeshindikana kutuma barua pepe (${res.status}).`);
+  }
 }
 
 function toSafeId(prefix: string): string {

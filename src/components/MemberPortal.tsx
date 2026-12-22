@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Bell,
   BookOpen,
@@ -9,8 +9,10 @@ import {
   Home,
   KeyRound,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
+  Phone,
   Printer,
   Receipt,
   X,
@@ -33,11 +35,21 @@ import type {
   RequestStatus,
   TransactionRecord,
 } from '../types';
-import { offerSaveCredentialToBrowser, sanitizeImageSrc } from '../lib/security';
+import {
+  isValidEmailFormat,
+  isValidPhoneFormat,
+  offerSaveCredentialToBrowser,
+  sanitizeEmail,
+  sanitizeImageSrc,
+  sanitizePhone,
+} from '../lib/security';
 import { AnnouncementsBoard } from './AnnouncementsBoard';
 import { EmblemLogo, LogoWatermark } from './EmblemLogo';
+import { LanguageToggle } from './LanguageToggle';
 import { MAX_RAW_PASSPORT_BYTES, PassportPhotoModal } from './PassportPhotoModal';
 import { PasswordInput } from './PasswordInput';
+import type { PolicyTab } from './PoliciesModal';
+import { tx, useLanguage } from '../lib/i18n';
 
 type MemberTab = 'muhtasari' | 'taarifa' | 'michango' | 'maombi' | 'vikao' | 'usalama';
 
@@ -48,7 +60,9 @@ interface MemberPortalProps {
   onMarkAnnouncementsRead: () => void;
   onLogout: () => void;
   onOpenDoc: (doc: PrintableDocument) => void;
+  onOpenPolicy: (tab: PolicyTab) => void;
   onUpdatePassport: (memberId: string, dataUrl: string) => void;
+  onUpdateContact: (memberId: string, phone: string, email: string) => void;
   onChangePin: (memberId: string, oldPin: string, newPin: string) => boolean;
   onSubmitRequest: (
     req: Omit<MemberRequest, 'id' | 'date' | 'status' | 'reply' | 'handledBy'>
@@ -85,11 +99,14 @@ export function MemberPortal({
   onMarkAnnouncementsRead,
   onLogout,
   onOpenDoc,
+  onOpenPolicy,
   onUpdatePassport,
+  onUpdateContact,
   onChangePin,
   onSubmitRequest,
   onToast,
 }: MemberPortalProps) {
+  const { lang } = useLanguage();
   const [activeTab, setActiveTab] = useState<MemberTab>('muhtasari');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -101,6 +118,14 @@ export function MemberPortal({
   const [oldPin, setOldPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmNewPin, setConfirmNewPin] = useState('');
+
+  const [contactPhone, setContactPhone] = useState(member.phone || '');
+  const [contactEmail, setContactEmail] = useState(member.email || '');
+
+  useEffect(() => {
+    setContactPhone(member.phone || '');
+    setContactEmail(member.email || '');
+  }, [member.id, member.phone, member.email]);
 
   const [pendingPassportFile, setPendingPassportFile] = useState<File | null>(null);
   const [showPassportModal, setShowPassportModal] = useState(false);
@@ -186,6 +211,19 @@ export function MemberPortal({
     }
   };
 
+  const handleContactSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!isValidPhoneFormat(contactPhone)) {
+      onToast('Namba ya simu si sahihi (mfano: 0712345678 au +255712345678).', 'error');
+      return;
+    }
+    if (!isValidEmailFormat(contactEmail)) {
+      onToast('Barua pepe (Email) si sahihi.', 'error');
+      return;
+    }
+    onUpdateContact(member.id, sanitizePhone(contactPhone), sanitizeEmail(contactEmail));
+  };
+
   const handleRequestSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!reqMessage.trim()) return;
@@ -202,7 +240,27 @@ export function MemberPortal({
     setReqMessage('');
   };
 
-  const currentTabLabel = NAV_ITEMS.find((item) => item.id === activeTab)?.label || 'Muhtasari';
+  const localizedNavItems = NAV_ITEMS.map((item) => {
+    switch (item.id) {
+      case 'muhtasari':
+        return { ...item, label: tx(lang, 'Muhtasari', 'Overview') };
+      case 'taarifa':
+        return { ...item, label: tx(lang, 'Taarifa & Matangazo', 'Announcements') };
+      case 'michango':
+        return { ...item, label: tx(lang, 'Michango', 'Contributions') };
+      case 'maombi':
+        return { ...item, label: tx(lang, 'Maombi', 'Requests') };
+      case 'vikao':
+        return { ...item, label: tx(lang, 'Vikao & Katiba', 'Meetings & Rules') };
+      case 'usalama':
+        return { ...item, label: tx(lang, 'Usalama & Picha', 'Security & Photo') };
+      default:
+        return item;
+    }
+  });
+  const currentTabLabel =
+    localizedNavItems.find((item) => item.id === activeTab)?.label ||
+    tx(lang, 'Muhtasari', 'Overview');
 
   return (
     <div className="min-h-screen flex bg-[#f4f6f9]">
@@ -234,12 +292,14 @@ export function MemberPortal({
           <EmblemLogo logo={state.logo} className="w-10 h-10" />
           <div className="min-w-0">
             <p className="font-display font-bold text-sm truncate">M-KOBA Nyambono</p>
-            <p className="text-[11px] text-gold-400 truncate">Lango la Mwanachama</p>
+            <p className="text-[11px] text-gold-400 truncate">
+              {tx(lang, 'Lango la Mwanachama', 'Member Portal')}
+            </p>
           </div>
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {localizedNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -289,11 +349,19 @@ export function MemberPortal({
           </div>
           <button
             type="button"
+            onClick={() => onOpenPolicy('privacy')}
+            className="w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 text-[11px] font-medium transition-colors"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            {tx(lang, 'Sera & Masharti', 'Policies & Terms')}
+          </button>
+          <button
+            type="button"
             onClick={onLogout}
             className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-white/10 hover:bg-rose-600 text-xs font-semibold text-white transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Toka
+            {tx(lang, 'Toka', 'Sign Out')}
           </button>
         </div>
       </aside>
@@ -323,7 +391,7 @@ export function MemberPortal({
               </button>
             </div>
             <nav className="flex-1 space-y-1">
-              {NAV_ITEMS.map((item) => {
+              {localizedNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -350,14 +418,27 @@ export function MemberPortal({
                 );
               })}
             </nav>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-rose-600 text-white text-xs font-semibold"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Toka
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenPolicy('privacy');
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-slate-200 hover:bg-white/10 text-xs font-medium"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {tx(lang, 'Sera & Masharti', 'Policies & Terms')}
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-rose-600 text-white text-xs font-semibold"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {tx(lang, 'Toka', 'Sign Out')}
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -384,19 +465,20 @@ export function MemberPortal({
               <Menu className="w-5 h-5" />
             </button>
             <div className="text-sm text-slate-500 truncate">
-              <span className="hidden sm:inline">Mwanachama / </span>
+              <span className="hidden sm:inline">{tx(lang, 'Mwanachama', 'Member')} / </span>
               <span className="font-display font-bold text-navy-900">{currentTabLabel}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageToggle />
             <button
               type="button"
               onClick={() => handleSelectTab('taarifa')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-navy-900 text-xs font-semibold transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-navy-900 text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <Bell className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Taarifa</span>
+              <span>{tx(lang, 'Taarifa', 'Alerts')}</span>
               {unreadCount > 0 && (
                 <span className="font-mono text-[11px] font-bold text-rose-700">
                   ({unreadCount})
@@ -406,10 +488,10 @@ export function MemberPortal({
             <button
               type="button"
               onClick={openSummaryModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
-              Risiti Yangu
+              <span className="hidden sm:inline">{tx(lang, 'Risiti Yangu', 'My Receipt')}</span>
             </button>
           </div>
         </header>
@@ -1084,6 +1166,57 @@ export function MemberPortal({
                   >
                     Hifadhi PIN Mpya
                   </button>
+                </form>
+              </section>
+
+              <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
+                <div>
+                  <h2 className="font-display text-base font-bold text-navy-900">
+                    Mawasiliano Yangu (SMS &amp; Barua Pepe)
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Weka namba yako ya simu na barua pepe ili upokee taarifa na risiti moja kwa
+                    moja kwenye inbox yako, pamoja na kuweza kuingia kwa Email na Password.
+                  </p>
+                </div>
+                <form
+                  onSubmit={handleContactSubmit}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+                >
+                  <div className="sm:col-span-5">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                      <Phone className="w-3.5 h-3.5 text-navy-900" />
+                      Namba ya Simu (SMS)
+                    </label>
+                    <input
+                      type="tel"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="Mf: 0712345678"
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                      <Mail className="w-3.5 h-3.5 text-navy-900" />
+                      Barua Pepe (Email)
+                    </label>
+                    <input
+                      type="email"
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="Mf: jina@gmail.com"
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      className="w-full h-10 px-4 rounded-lg bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-bold transition-colors whitespace-nowrap"
+                    >
+                      Hifadhi
+                    </button>
+                  </div>
                 </form>
               </section>
             </div>

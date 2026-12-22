@@ -29,6 +29,8 @@ const ALLOWED_LOCAL_ASSET = /^\/assets\/[a-zA-Z0-9_./-]+$/;
 const MEMBER_ID_PATTERN = /^MK-[0-9]{3}$/;
 const PIN_PATTERN = /^[0-9]{4,8}$/;
 const DATE_ISO_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_PATTERN = /^\+?[0-9]{9,15}$/;
 const MAX_MONEY_AMOUNT = 100_000_000;
 const MAX_IMAGE_DATA_URI_LENGTH = 900_000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -39,6 +41,32 @@ export const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 
 export function isValidPinFormat(pin: string): boolean {
   return PIN_PATTERN.test(pin.trim());
+}
+
+export function sanitizePhone(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/[\s\-()]/g, '').trim();
+  if (!cleaned) return '';
+  return PHONE_PATTERN.test(cleaned) ? cleaned : '';
+}
+
+export function isValidPhoneFormat(phone: string): boolean {
+  const cleaned = phone.replace(/[\s\-()]/g, '').trim();
+  if (!cleaned) return true; // optional field
+  return PHONE_PATTERN.test(cleaned);
+}
+
+export function sanitizeEmail(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/[\r\n]/g, '').trim().toLowerCase().slice(0, 160);
+  if (!cleaned) return '';
+  return EMAIL_PATTERN.test(cleaned) ? cleaned : '';
+}
+
+export function isValidEmailFormat(email: string): boolean {
+  const cleaned = email.trim();
+  if (!cleaned) return true; // optional field
+  return EMAIL_PATTERN.test(cleaned) && cleaned.length <= 160;
 }
 
 export function sanitizeImageSrc(src: unknown): string {
@@ -88,6 +116,8 @@ function sanitizeMember(raw: unknown, fallback: Member): Member {
   });
   const rawPin = cleanString(String(obj.pin ?? ''), 8);
   const pin = PIN_PATTERN.test(rawPin) ? rawPin : fallback.pin;
+  const phone = sanitizePhone(obj.phone);
+  const email = sanitizeEmail(obj.email);
 
   return {
     id,
@@ -100,6 +130,8 @@ function sanitizeMember(raw: unknown, fallback: Member): Member {
     pin,
     passport: sanitizeImageSrc(obj.passport),
     isLeader: typeof obj.isLeader === 'boolean' ? obj.isLeader : fallback.isLeader,
+    ...(phone ? { phone } : {}),
+    ...(email ? { email } : {}),
   };
 }
 
@@ -131,6 +163,13 @@ function sanitizeTransaction(raw: unknown, index: number): TransactionRecord | n
   if (!MEMBER_ID_PATTERN.test(memberId)) return null;
   const type = cleanString(obj.type, 16) as PaymentType;
   const month = cleanString(obj.month, 4) as MonthKey;
+  const senderPhone = sanitizePhone(obj.senderPhone);
+  const groupName = cleanString(obj.groupName, 80);
+  const txDateTime = cleanString(obj.txDateTime, 40);
+  const rawTxKey = cleanString(obj.txKey, 100);
+  const txKey = /^ev_[a-zA-Z0-9_]{8,96}$/.test(rawTxKey) ? rawTxKey : '';
+  const rawSmsHash = cleanString(obj.smsHash, 32);
+  const smsHash = /^sms_[a-f0-9]{16,24}$/.test(rawSmsHash) ? rawSmsHash : '';
   return {
     id: cleanIdNumber(obj.id, Date.now() + index),
     memberId,
@@ -144,6 +183,11 @@ function sanitizeTransaction(raw: unknown, index: number): TransactionRecord | n
     by: cleanString(obj.by, 120, 'Kiongozi'),
     type: VALID_PAYMENT_TYPES.has(type) ? type : 'mchango',
     month: MONTHS.includes(month) ? month : undefined,
+    ...(senderPhone ? { senderPhone } : {}),
+    ...(groupName ? { groupName } : {}),
+    ...(txDateTime ? { txDateTime } : {}),
+    ...(txKey ? { txKey } : {}),
+    ...(smsHash ? { smsHash } : {}),
   };
 }
 

@@ -1,33 +1,44 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, Lock } from 'lucide-react';
+import { ArrowRight, Loader2, Lock } from 'lucide-react';
+import {
+  mapEmailAuthErrorMessage,
+  registerWithEmail,
+  sendPasswordReset,
+  signInWithEmail,
+  signOutLeaderGoogle,
+} from '../lib/firebase';
+import { tx, useLanguage } from '../lib/i18n';
 import {
   clearFailedLoginAttempts,
   getLockoutRemainingSec,
-  isValidPinFormat,
-  offerSaveCredentialToBrowser,
+  isValidEmailFormat,
   recordFailedLoginAttempt,
+  sanitizeEmail,
 } from '../lib/security';
 import type { Member } from '../types';
 import { EmblemLogo, LogoWatermark } from './EmblemLogo';
+import { LanguageToggle } from './LanguageToggle';
 import { PasswordInput } from './PasswordInput';
+import type { PolicyTab } from './PoliciesModal';
 
-const LAST_MEMBER_ID_KEY = 'mkoba_last_member_id';
-const LAST_LEADER_ID_KEY = 'mkoba_last_leader_id';
+const CHAIRPERSON_EMAIL = 'rajabupius25@gmail.com';
+const LAST_EMAIL_KEY = 'mkoba_last_email';
+const HERO_IMAGE = '/assets/aistudio/FB_IMG_1796816609134_9f9f8721.jpg';
 
-function readSavedId(key: string): string {
+function readSavedEmail(): string {
   try {
-    return localStorage.getItem(key) || '';
+    return localStorage.getItem(LAST_EMAIL_KEY) || '';
   } catch {
     return '';
   }
 }
 
-function writeSavedId(key: string, value: string): void {
+function writeSavedEmail(value: string): void {
   try {
     if (value) {
-      localStorage.setItem(key, value);
+      localStorage.setItem(LAST_EMAIL_KEY, value);
     } else {
-      localStorage.removeItem(key);
+      localStorage.removeItem(LAST_EMAIL_KEY);
     }
   } catch {
     // ignore storage failures
@@ -37,31 +48,31 @@ function writeSavedId(key: string, value: string): void {
 interface LoginScreenProps {
   members: Member[];
   logo: string;
-  leaderPins: Record<string, string>;
-  onMemberLogin: (member: Member) => void;
-  onLeaderLogin: (leader: Member) => void;
+  onMemberLogin: (member: Member, options?: { viaEmail?: boolean }) => void;
+  onLeaderLogin: (leader: Member, options?: { viaEmail?: boolean }) => void;
+  onOpenPolicy: (tab: PolicyTab) => void;
   onError: (msg: string) => void;
+  onInfo: (msg: string) => void;
 }
-
-const HERO_IMAGE = '/assets/aistudio/FB_IMG_1796816609134_9f9f8721.jpg';
 
 export function LoginScreen({
   members,
   logo,
-  leaderPins,
   onMemberLogin,
   onLeaderLogin,
+  onOpenPolicy,
   onError,
+  onInfo,
 }: LoginScreenProps) {
+  const { lang } = useLanguage();
   const leaders = members.filter((m) => m.isLeader);
+
   const [role, setRole] = useState<'member' | 'leader'>('member');
-  const [selectedMemberId, setSelectedMemberId] = useState(() => readSavedId(LAST_MEMBER_ID_KEY));
-  const [memberPin, setMemberPin] = useState('');
-  const [selectedLeaderId, setSelectedLeaderId] = useState(() => {
-    const saved = readSavedId(LAST_LEADER_ID_KEY);
-    return leaders.some((l) => l.id === saved) ? saved : leaders[0]?.id || '';
-  });
-  const [leaderPin, setLeaderPin] = useState('');
+  const [emailAction, setEmailAction] = useState<'signin' | 'register' | 'reset'>('signin');
+  const [emailInput, setEmailInput] = useState(() => readSavedEmail());
+  const [emailPassword, setEmailPassword] = useState('');
+  const [emailConfirmPassword, setEmailConfirmPassword] = useState('');
+  const [emailLoading, setEmailLoading] = useState(false);
   const [lockSeconds, setLockSeconds] = useState<number>(() =>
     getLockoutRemainingSec('member')
   );
@@ -74,78 +85,192 @@ export function LoginScreen({
     return () => window.clearInterval(timer);
   }, [role]);
 
-  useEffect(() => {
-    if (!leaders.some((l) => l.id === selectedLeaderId)) {
-      setSelectedLeaderId(leaders[0]?.id || '');
+  const findAccountByEmail = (normalizedEmail: string): Member | null => {
+    const pool = role === 'leader' ? leaders : members;
+    const direct = pool.find(
+      (m) => (m.email || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (direct) return direct;
+    if (role === 'leader' && normalizedEmail === CHAIRPERSON_EMAIL) {
+      return leaders.find((l) => l.id === 'MK-001') || leaders[0] || null;
     }
-  }, [leaders, selectedLeaderId]);
-
-  const handleMemberSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const locked = getLockoutRemainingSec('member');
-    if (locked > 0) {
-      setLockSeconds(locked);
-      onError(`Umejaribu mara nyingi. Subiri sekunde ${locked} kabla ya kujaribu tena.`);
-      return;
-    }
-
-    const cleanedId = selectedMemberId.trim().toUpperCase();
-    const member = members.find((m) => m.id === cleanedId);
-    const cleanedPin = memberPin.trim();
-    if (!member || !isValidPinFormat(cleanedPin) || String(member.pin) !== cleanedPin) {
-      setMemberPin('');
-      const status = recordFailedLoginAttempt('member');
-      if (status.lockedSeconds > 0) {
-        setLockSeconds(status.lockedSeconds);
-        onError(
-          `Majaribio yamezidi. Akaunti imefungwa kwa sekunde ${status.lockedSeconds} kwa usalama.`
-        );
-      } else {
-        onError(`Member ID au PIN si sahihi. Majaribio yaliyobaki: ${status.attemptsLeft}.`);
-      }
-      return;
-    }
-    clearFailedLoginAttempts('member');
-    writeSavedId(LAST_MEMBER_ID_KEY, member.id);
-    void offerSaveCredentialToBrowser(member.id, member.name, cleanedPin);
-    setMemberPin('');
-    onMemberLogin(member);
+    return null;
   };
 
-  const handleLeaderSubmit = (e: FormEvent) => {
+  const handleEmailSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const locked = getLockoutRemainingSec('leader');
-    if (locked > 0) {
-      setLockSeconds(locked);
-      onError(`Umejaribu mara nyingi. Subiri sekunde ${locked} kabla ya kujaribu tena.`);
+    if (emailLoading) return;
+
+    const cleanedEmail = sanitizeEmail(emailInput).toLowerCase();
+    if (!cleanedEmail || !isValidEmailFormat(cleanedEmail)) {
+      onError(
+        tx(
+          lang,
+          'Tafadhali weka barua pepe (Email) sahihi.',
+          'Please enter a valid email address.'
+        )
+      );
       return;
     }
 
-    const normalizedLeaderId = selectedLeaderId
-      .trim()
-      .toUpperCase()
-      .replace(/^KIONGOZI-/, '');
-    const leader = leaders.find((l) => l.id === normalizedLeaderId);
-    const cleanedPin = leaderPin.trim();
-    const expectedPin = leader ? leaderPins[leader.id] || '2026' : '';
-    if (!leader || !isValidPinFormat(cleanedPin) || cleanedPin !== expectedPin) {
-      setLeaderPin('');
-      const status = recordFailedLoginAttempt('leader');
-      if (status.lockedSeconds > 0) {
-        setLockSeconds(status.lockedSeconds);
-        onError(
-          `Majaribio yamezidi. Sehemu ya viongozi imefungwa kwa sekunde ${status.lockedSeconds} kwa usalama.`
+    if (emailAction === 'reset') {
+      setEmailLoading(true);
+      try {
+        await sendPasswordReset(cleanedEmail);
+        writeSavedEmail(cleanedEmail);
+        onInfo(
+          tx(
+            lang,
+            'Link ya kubadili password imetumwa kwenye barua pepe yako. Kagua inbox au spam.',
+            'A password reset link has been sent to your email. Check your inbox or spam folder.'
+          )
         );
-      } else {
-        onError(`PIN ya kiongozi si sahihi. Majaribio yaliyobaki: ${status.attemptsLeft}.`);
+        setEmailAction('signin');
+      } catch (err) {
+        onError(mapEmailAuthErrorMessage(err, lang));
+      } finally {
+        setEmailLoading(false);
       }
       return;
     }
-    clearFailedLoginAttempts('leader');
-    writeSavedId(LAST_LEADER_ID_KEY, leader.id);
-    void offerSaveCredentialToBrowser(`KIONGOZI-${leader.id}`, `${leader.name} (Kiongozi)`, cleanedPin);
-    setLeaderPin('');
-    onLeaderLogin(leader);
+
+    const locked = getLockoutRemainingSec(role);
+    if (locked > 0) {
+      setLockSeconds(locked);
+      onError(
+        tx(
+          lang,
+          `Umejaribu mara nyingi. Subiri sekunde ${locked} kabla ya kujaribu tena.`,
+          `Too many attempts. Please wait ${locked} seconds before trying again.`
+        )
+      );
+      return;
+    }
+
+    if (!emailPassword || emailPassword.length < 6) {
+      onError(
+        tx(
+          lang,
+          'Neno la siri (password) lazima liwe na angalau herufi/namba 6.',
+          'Password must be at least 6 characters long.'
+        )
+      );
+      return;
+    }
+
+    if (emailAction === 'register') {
+      if (emailPassword !== emailConfirmPassword) {
+        onError(
+          tx(
+            lang,
+            'Password ulizorudia hazilingani.',
+            'The passwords you entered do not match.'
+          )
+        );
+        return;
+      }
+      const matched = findAccountByEmail(cleanedEmail);
+      if (!matched) {
+        onError(
+          role === 'leader'
+            ? tx(
+                lang,
+                'Email hii haijaunganishwa na kiongozi yeyote bado. Muombe mwenyekiti aiweke kwenye rekodi yako.',
+                'This email is not linked to any leader yet. Ask the chairperson to add it to your record.'
+              )
+            : tx(
+                lang,
+                'Email hii haijasajiliwa kwenye rekodi ya mwanachama. Muombe kiongozi aiweke kwenye orodha ya wanachama.',
+                'This email is not registered on any member record. Ask a leader to add it to the member directory.'
+              )
+        );
+        return;
+      }
+      setEmailLoading(true);
+      try {
+        await registerWithEmail(cleanedEmail, emailPassword);
+        clearFailedLoginAttempts(role);
+        writeSavedEmail(cleanedEmail);
+        setEmailPassword('');
+        setEmailConfirmPassword('');
+        onInfo(
+          tx(
+            lang,
+            'Akaunti yako imewashwa! Tafadhali thibitisha link iliyotumwa kwenye inbox yako.',
+            'Account activated! Please verify the link sent to your email inbox.'
+          )
+        );
+        if (role === 'leader') {
+          onLeaderLogin(matched, { viaEmail: true });
+        } else {
+          onMemberLogin(matched, { viaEmail: true });
+        }
+      } catch (err) {
+        onError(mapEmailAuthErrorMessage(err, lang));
+      } finally {
+        setEmailLoading(false);
+      }
+      return;
+    }
+
+    // Standard Email + Password sign-in
+    setEmailLoading(true);
+    try {
+      const user = await signInWithEmail(cleanedEmail, emailPassword);
+      const signedInEmail = (user.email || cleanedEmail).trim().toLowerCase();
+      const matched = findAccountByEmail(signedInEmail);
+      if (!matched) {
+        await signOutLeaderGoogle();
+        onError(
+          role === 'leader'
+            ? tx(
+                lang,
+                'Akaunti hii ya email haijaunganishwa na kiongozi yeyote kwenye mfumo.',
+                'This email account is not linked to any leader in the system.'
+              )
+            : tx(
+                lang,
+                'Akaunti hii ya email haijaunganishwa na mwanachama yeyote. Muombe kiongozi aiweke kwenye rekodi yako.',
+                'This email account is not linked to any member. Ask a leader to add it to your record.'
+              )
+        );
+        return;
+      }
+      clearFailedLoginAttempts(role);
+      writeSavedEmail(signedInEmail);
+      setEmailPassword('');
+      if (!user.emailVerified) {
+        onInfo(
+          tx(
+            lang,
+            'Kumbuka kuthibitisha barua pepe yako kupitia link iliyotumwa kwenye inbox yako.',
+            'Remember to verify your email address using the link sent to your inbox.'
+          )
+        );
+      }
+      if (role === 'leader') {
+        onLeaderLogin(matched, { viaEmail: true });
+      } else {
+        onMemberLogin(matched, { viaEmail: true });
+      }
+    } catch (err) {
+      setEmailPassword('');
+      const status = recordFailedLoginAttempt(role);
+      if (status.lockedSeconds > 0) {
+        setLockSeconds(status.lockedSeconds);
+        onError(
+          tx(
+            lang,
+            `Majaribio yamezidi. Akaunti imefungwa kwa sekunde ${status.lockedSeconds} kwa usalama.`,
+            `Too many failed attempts. Locked for ${status.lockedSeconds} seconds for security.`
+          )
+        );
+      } else {
+        onError(mapEmailAuthErrorMessage(err, lang));
+      }
+    } finally {
+      setEmailLoading(false);
+    }
   };
 
   return (
@@ -158,12 +283,15 @@ export function LoginScreen({
         >
           M-KOBA Nyambono
         </a>
-        <a
-          href="#ingia"
-          className="px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-        >
-          Ingia Sasa
-        </a>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <LanguageToggle />
+          <a
+            href="#ingia"
+            className="hidden sm:inline-flex px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+          >
+            {tx(lang, 'Ingia Sasa', 'Sign In')}
+          </a>
+        </div>
       </header>
 
       <main
@@ -179,7 +307,11 @@ export function LoginScreen({
           <div className="lg:col-span-6 relative min-h-[360px] lg:min-h-[540px] bg-navy-900 flex flex-col items-center justify-center text-center p-8 lg:p-10 text-white overflow-hidden gap-7">
             <img
               src={HERO_IMAGE}
-              alt="Mazingira ya shule ya Nyambono Sekondari"
+              alt={tx(
+                lang,
+                'Mazingira ya shule ya Nyambono Sekondari',
+                'Nyambono Secondary School grounds'
+              )}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover object-center"
             />
@@ -202,34 +334,48 @@ export function LoginScreen({
 
             <div className="relative z-10 space-y-4 max-w-md mx-auto">
               <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight text-balance drop-shadow-xs">
-                Umoja, Uwazi, na Maendeleo ya{' '}
+                {tx(lang, 'Umoja, Uwazi, na Maendeleo ya', 'Unity, Transparency, and Growth in')}{' '}
                 <span className="text-gold-400">2026/2027</span>
               </h1>
               <p className="text-sm text-slate-100 leading-relaxed drop-shadow-xs">
-                Kila mwanachama anapata taarifa kutoka kwa viongozi papo hapo, anaona michango na
-                risiti zake kwa faragha kamili, na anafuatilia maamuzi ya kikundi kwa urahisi.
+                {tx(
+                  lang,
+                  'Kila mwanachama anapata taarifa kutoka kwa viongozi papo hapo, anaona michango na risiti zake kwa faragha kamili, na anafuatilia maamuzi ya kikundi kwa urahisi.',
+                  'Every member receives instant leader updates, views private contributions and receipts, and tracks group decisions effortlessly.'
+                )}
               </p>
               <div className="pt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-100 font-medium">
-                <span>Wanachama {members.length}</span>
+                <span>
+                  {tx(lang, 'Wanachama', 'Members')} {members.length}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span>Viongozi {leaders.length}</span>
+                <span>
+                  {tx(lang, 'Viongozi', 'Leaders')} {leaders.length}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span>Taarifa za Moja kwa Moja</span>
+                <span>{tx(lang, 'Taarifa za Moja kwa Moja', 'Live Updates')}</span>
               </div>
             </div>
           </div>
 
-          {/* Right Login Card */}
+          {/* Right Login Card — Email & Password Only */}
           <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-center relative overflow-hidden">
             <LogoWatermark
               logo={logo}
               className="w-80 h-80 opacity-[0.065] absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
             />
             <div className="max-w-md w-full mx-auto space-y-6 relative z-10">
-              <div className="text-center">
+              <div className="text-center space-y-1">
                 <h2 className="font-display text-2xl font-bold text-navy-900">
-                  Ingia Kwenye Akaunti
+                  {tx(lang, 'Ingia Kwenye Akaunti', 'Sign In to Your Account')}
                 </h2>
+                <p className="text-xs text-slate-500">
+                  {tx(
+                    lang,
+                    'Tumia Barua Pepe (Email) na Password yako.',
+                    'Use your Email address and Password.'
+                  )}
+                </p>
               </div>
 
               {/* Segmented Role Tabs */}
@@ -243,7 +389,7 @@ export function LoginScreen({
                       : 'text-slate-600 hover:text-navy-900'
                   }`}
                 >
-                  Mwanachama
+                  {tx(lang, 'Mwanachama', 'Member')}
                 </button>
                 <button
                   type="button"
@@ -254,7 +400,7 @@ export function LoginScreen({
                       : 'text-slate-600 hover:text-navy-900'
                   }`}
                 >
-                  Kiongozi
+                  {tx(lang, 'Kiongozi', 'Leader')}
                 </button>
               </div>
 
@@ -265,180 +411,225 @@ export function LoginScreen({
                 >
                   <Lock className="w-4 h-4 shrink-0" />
                   <span>
-                    Kwa usalama wa akaunti, jaribu tena baada ya sekunde{' '}
-                    <strong className="font-mono">{lockSeconds}</strong>.
+                    {tx(
+                      lang,
+                      'Kwa usalama wa akaunti, jaribu tena baada ya sekunde',
+                      'For account security, please try again in'
+                    )}{' '}
+                    <strong className="font-mono">{lockSeconds}</strong>
+                    {tx(lang, '.', 's.')}
                   </span>
                 </div>
               )}
 
-              {role === 'member' ? (
-                <form
-                  method="post"
-                  action="#ingia"
-                  autoComplete="on"
-                  onSubmit={handleMemberSubmit}
-                  className="space-y-4"
-                >
-                  <div>
-                    <label
-                      htmlFor="member-select"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+              <form
+                method="post"
+                action="#ingia"
+                autoComplete="on"
+                onSubmit={(e) => void handleEmailSubmit(e)}
+                className="space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs border-b border-slate-200 pb-2.5">
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setEmailAction('signin')}
+                      className={`font-semibold pb-1 border-b-2 transition-colors ${
+                        emailAction === 'signin'
+                          ? 'border-navy-900 text-navy-900'
+                          : 'border-transparent text-slate-500 hover:text-navy-900'
+                      }`}
                     >
-                      Chagua Jina la Mwanachama
-                    </label>
-                    <select
-                      id="member-select"
-                      disabled={lockSeconds > 0}
-                      value={members.some((m) => m.id === selectedMemberId) ? selectedMemberId : ''}
-                      onChange={(e) => setSelectedMemberId(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
+                      {tx(lang, 'Ingia', 'Sign In')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmailAction('register')}
+                      className={`font-semibold pb-1 border-b-2 transition-colors ${
+                        emailAction === 'register'
+                          ? 'border-navy-900 text-navy-900'
+                          : 'border-transparent text-slate-500 hover:text-navy-900'
+                      }`}
                     >
-                      <option value="">-- Chagua Mwanachama --</option>
-                      {members.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.id} — {m.name}
-                        </option>
-                      ))}
-                    </select>
+                      {tx(lang, 'Washa Akaunti', 'Activate Account')}
+                    </button>
                   </div>
-
-                  <div>
-                    <label
-                      htmlFor="member-username"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  {emailAction !== 'reset' && (
+                    <button
+                      type="button"
+                      onClick={() => setEmailAction('reset')}
+                      className="text-[11px] font-semibold text-navy-900 hover:underline underline-offset-2"
                     >
-                      Member ID (Kwa Google Autofill)
-                    </label>
-                    <input
-                      id="member-username"
-                      name="username"
-                      type="text"
-                      autoComplete="username"
-                      required
-                      disabled={lockSeconds > 0}
-                      value={selectedMemberId}
-                      onChange={(e) => setSelectedMemberId(e.target.value.toUpperCase())}
-                      placeholder="Mf: MK-001"
-                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
-                    />
-                  </div>
+                      {tx(lang, 'Umesahau password?', 'Forgot password?')}
+                    </button>
+                  )}
+                </div>
 
-                  <div>
-                    <label
-                      htmlFor="member-pin"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Namba ya Siri (PIN)
-                    </label>
-                    <PasswordInput
-                      id="member-pin"
-                      name="password"
-                      inputMode="numeric"
-                      autoComplete="current-password"
-                      maxLength={8}
-                      required
-                      disabled={lockSeconds > 0}
-                      value={memberPin}
-                      onChange={(e) => setMemberPin(e.target.value.replace(/[^0-9]/g, ''))}
-                      placeholder="Ingiza PIN yako"
-                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm font-mono font-semibold tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
-                    />
-                  </div>
-
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Google / kivinjari chako kitakupa nafasi ya kuhifadhi PIN hii kwa usalama ili
-                    usiwe unaiandika kila mara unapoingia.
-                  </p>
-
-                  <button
-                    type="submit"
-                    disabled={lockSeconds > 0}
-                    className="w-full h-11 px-5 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                <div>
+                  <label
+                    htmlFor="email-login-input"
+                    className="block text-xs font-semibold text-slate-700 mb-1.5"
                   >
-                    Ingia Kwenye Akaunti Yangu
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </form>
-              ) : (
-                <form
-                  method="post"
-                  action="#ingia"
-                  autoComplete="on"
-                  onSubmit={handleLeaderSubmit}
-                  className="space-y-4"
-                >
-                  <div>
-                    <label
-                      htmlFor="leader-select"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Chagua Kiongozi
-                    </label>
-                    <select
-                      id="leader-select"
-                      disabled={lockSeconds > 0}
-                      value={leaders.some((l) => l.id === selectedLeaderId) ? selectedLeaderId : ''}
-                      onChange={(e) => setSelectedLeaderId(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
-                    >
-                      {leaders.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name} ({l.id})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
+                    {tx(lang, 'Barua Pepe (Email)', 'Email Address')}
+                  </label>
                   <input
-                    type="text"
-                    name="username"
-                    autoComplete="username"
-                    readOnly
-                    value={selectedLeaderId ? `KIONGOZI-${selectedLeaderId}` : ''}
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    className="sr-only"
+                    id="email-login-input"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    disabled={emailLoading || lockSeconds > 0}
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder={
+                      role === 'leader' ? 'rajabupius25@gmail.com' : 'name@gmail.com'
+                    }
+                    className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
                   />
+                </div>
 
+                {emailAction !== 'reset' && (
                   <div>
                     <label
-                      htmlFor="leader-pin"
+                      htmlFor="email-login-password"
                       className="block text-xs font-semibold text-slate-700 mb-1.5"
                     >
-                      PIN Binafsi ya Kiongozi
+                      {tx(lang, 'Neno la Siri (Password)', 'Password')}
                     </label>
                     <PasswordInput
-                      id="leader-pin"
+                      id="email-login-password"
                       name="password"
-                      inputMode="numeric"
-                      autoComplete="current-password"
-                      maxLength={8}
+                      autoComplete={
+                        emailAction === 'register' ? 'new-password' : 'current-password'
+                      }
+                      minLength={6}
                       required
-                      disabled={lockSeconds > 0}
-                      value={leaderPin}
-                      onChange={(e) => setLeaderPin(e.target.value.replace(/[^0-9]/g, ''))}
-                      placeholder="Ingiza PIN yako"
-                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm font-mono font-semibold tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
+                      disabled={emailLoading || lockSeconds > 0}
+                      value={emailPassword}
+                      onChange={(e) => setEmailPassword(e.target.value)}
+                      placeholder={
+                        emailAction === 'register'
+                          ? tx(
+                              lang,
+                              'Tengeneza password (angalau herufi 6)',
+                              'Create password (min 6 characters)'
+                            )
+                          : tx(lang, 'Ingiza password yako', 'Enter your password')
+                      }
+                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
                     />
                   </div>
+                )}
 
+                {emailAction === 'register' && (
+                  <div>
+                    <label
+                      htmlFor="email-login-confirm"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      {tx(lang, 'Rudia Password', 'Confirm Password')}
+                    </label>
+                    <PasswordInput
+                      id="email-login-confirm"
+                      name="confirm-password"
+                      autoComplete="new-password"
+                      minLength={6}
+                      required
+                      disabled={emailLoading || lockSeconds > 0}
+                      value={emailConfirmPassword}
+                      onChange={(e) => setEmailConfirmPassword(e.target.value)}
+                      placeholder={tx(
+                        lang,
+                        'Rudia password ileile',
+                        'Re-enter the same password'
+                      )}
+                      className="w-full h-11 px-3.5 rounded-lg border border-slate-300 bg-white/95 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 disabled:opacity-60"
+                    />
+                  </div>
+                )}
+
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  {emailAction === 'reset'
+                    ? tx(
+                        lang,
+                        'Tutakutumia link ya kurejesha password kwenye email yako.',
+                        'We will send a password reset link to your email.'
+                      )
+                    : emailAction === 'register'
+                      ? tx(
+                          lang,
+                          'Tumia email iliyohifadhiwa kwenye rekodi yako ya kikundi. Link ya uthibitisho itatumwa kwenye inbox yako.',
+                          'Use the email registered on your group record. A verification link will be sent to your inbox.'
+                        )
+                      : tx(
+                          lang,
+                          'Mara ya kwanza? Bonyeza "Washa Akaunti" juu ili kutengeneza password yako.',
+                          'First time here? Click "Activate Account" above to create your password.'
+                        )}
+                </p>
+
+                <button
+                  type="submit"
+                  disabled={emailLoading || lockSeconds > 0}
+                  className={`w-full h-11 px-5 rounded-lg text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
+                    role === 'leader'
+                      ? 'bg-gold-500 hover:bg-gold-400 text-navy-950'
+                      : 'bg-navy-900 hover:bg-navy-800 text-white'
+                  }`}
+                >
+                  {emailLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {emailAction === 'reset'
+                    ? tx(lang, 'Tuma Link ya Kurejesha Password', 'Send Reset Link')
+                    : emailAction === 'register'
+                      ? tx(lang, 'Washa Akaunti Yangu', 'Activate My Account')
+                      : role === 'leader'
+                        ? tx(lang, 'Ingia Dashibodi ya Kiongozi', 'Sign In to Leader Dashboard')
+                        : tx(lang, 'Ingia Kwenye Akaunti Yangu', 'Sign In to My Account')}
+                  {!emailLoading && <ArrowRight className="w-4 h-4" />}
+                </button>
+
+                {emailAction === 'reset' && (
                   <button
-                    type="submit"
-                    disabled={lockSeconds > 0}
-                    className="w-full h-11 px-5 rounded-lg bg-gold-500 hover:bg-gold-400 disabled:opacity-60 text-navy-950 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                    type="button"
+                    onClick={() => setEmailAction('signin')}
+                    className="w-full text-center text-xs font-semibold text-slate-600 hover:text-navy-900"
                   >
-                    Ingia Dashibodi ya Kiongozi
-                    <ArrowRight className="w-4 h-4" />
+                    {tx(lang, 'Rudi kwenye kuingia', 'Back to sign in')}
                   </button>
-                </form>
-              )}
+                )}
+              </form>
             </div>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-slate-200 bg-white py-4 px-4 text-center text-xs text-slate-500">
-        M-KOBA Nyambono (NYASECO) · 2026/2027
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-5">
+          <span>M-KOBA Nyambono (NYASECO) · 2026/2027</span>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <button
+              type="button"
+              onClick={() => onOpenPolicy('privacy')}
+              className="hover:text-navy-900 underline-offset-2 hover:underline transition-colors"
+            >
+              {tx(lang, 'Sera ya Faragha', 'Privacy Policy')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenPolicy('refund')}
+              className="hover:text-navy-900 underline-offset-2 hover:underline transition-colors"
+            >
+              {tx(lang, 'Sera ya Marejesho', 'Refund Policy')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenPolicy('terms')}
+              className="hover:text-navy-900 underline-offset-2 hover:underline transition-colors"
+            >
+              {tx(lang, 'Masharti ya Matumizi', 'Terms of Use')}
+            </button>
+          </div>
+        </div>
       </footer>
     </div>
   );

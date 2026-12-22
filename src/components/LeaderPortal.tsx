@@ -5,6 +5,8 @@ import {
   BookOpen,
   Calendar,
   CalendarClock,
+  CheckCircle2,
+  ClipboardPaste,
   Cloud,
   CloudOff,
   Download,
@@ -13,10 +15,13 @@ import {
   History,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
   Pencil,
+  Phone,
   PlusCircle,
   Printer,
   Receipt,
@@ -24,6 +29,7 @@ import {
   Search,
   Send,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
@@ -32,19 +38,38 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { tx, useLanguage } from '../lib/i18n';
+import { LanguageToggle } from './LanguageToggle';
+import type { PolicyTab } from './PoliciesModal';
 import {
+  buildAnnouncementNotificationText,
+  buildSmsLink,
   buildWhatsAppLink,
   calcMemberStats,
   CHAIRPERSON_ID,
   downloadTextFile,
   fmtNum,
   fmtTSh,
+  getAppLink,
   getCurrentCycleMonth,
   getInitials,
   getOverdueSummary,
   MONTH_LABEL,
   MONTHS,
 } from '../data/store';
+import {
+  sendEmailViaServer,
+  type ServerEmailStatus,
+} from '../lib/emailService';
+import { sendEmailViaGmail } from '../lib/firebase';
+import {
+  buildTransactionEventKey,
+  computeSmsFingerprint,
+  findDuplicateTransaction,
+  normalizeRefCode,
+  parsePaymentSms,
+  type ParsedPaymentSms,
+} from '../lib/paymentSmsParser';
 import {
   escapeCsvCell,
   offerSaveCredentialToBrowser,
@@ -94,14 +119,33 @@ type LeaderTab =
   | 'ripoti'
   | 'usalama';
 
+interface EmailJob {
+  to: string;
+  recipientName: string;
+  subject: string;
+  body: string;
+}
+
+interface PendingEmailBatch {
+  heading: string;
+  description: string;
+  jobs: EmailJob[];
+}
+
 interface LeaderPortalProps {
   leader: Member;
   state: AppState;
   cloudUser: User | null;
+  gmailConnected: boolean;
+  gmailConnecting: boolean;
+  serverEmailStatus: ServerEmailStatus;
   onConnectCloud: () => void;
+  onConnectGmail: (preferCurrentEmail?: boolean) => Promise<boolean>;
+  onGmailAuthLost: () => void;
   onDisconnectCloud: () => void;
   onLogout: () => void;
   onOpenDoc: (doc: PrintableDocument) => void;
+  onOpenPolicy: (tab: PolicyTab) => void;
   onPublishAnnouncement: (payload: {
     title: string;
     body: string;
@@ -122,7 +166,12 @@ interface LeaderPortalProps {
     method: PaymentMethod;
     ref: string;
     notes: string;
-  }) => void;
+    senderPhone?: string;
+    groupName?: string;
+    txDateTime?: string;
+    txKey?: string;
+    smsHash?: string;
+  }) => boolean;
   onUpdateMember: (updated: Member) => void;
   onAddMember: (payload: NewMemberPayload) => boolean;
   onRemoveMember: (memberId: string) => void;
@@ -169,14 +218,21 @@ function getStatusTextClass(status: RequestStatus): string {
 
 interface RequestRowProps {
   request: MemberRequest;
+  member?: Member;
   onSave: (id: number, status: RequestStatus, reply: string) => void;
+  onSendEmail: (batch: PendingEmailBatch) => void;
 }
 
-function RequestRow({ request, onSave }: RequestRowProps) {
+function RequestRow({ request, member, onSave, onSendEmail }: RequestRowProps) {
   const [reply, setReply] = useState(request.reply || '');
   const [status, setStatus] = useState<RequestStatus>(request.status);
 
-  const waMsg = `JIBU LA OMBI - M-KOBA NYAMBONO (2026/2027)\nMwanachama: ${request.memberName} (${request.memberId})\nOmbi: ${request.category}\nHali: ${status}\nJibu: ${reply || 'Inashughulikiwa na viongozi.'}`;
+  useEffect(() => {
+    setReply(request.reply || '');
+    setStatus(request.status);
+  }, [request.id, request.reply, request.status]);
+
+  const waMsg = `JIBU LA OMBI - M-KOBA NYAMBONO (2026/2027)\nMwanachama: ${request.memberName} (${request.memberId})\nOmbi: ${request.category}\nHali: ${status}\nJibu: ${reply || 'Inashughulikiwa na viongozi.'}\n\nFungua mfumo:\n${getAppLink()}`;
 
   return (
     <div className="py-4 space-y-3">
@@ -199,18 +255,18 @@ function RequestRow({ request, onSave }: RequestRowProps) {
         {request.ref ? ` · Ref: ${request.ref}` : ''}
       </p>
 
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="text"
           value={reply}
           onChange={(e) => setReply(e.target.value)}
           placeholder="Andika jibu la kiongozi..."
-          className="sm:col-span-5 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+          className="flex-1 min-w-[200px] h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-navy-900/20"
         />
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value as RequestStatus)}
-          className="sm:col-span-3 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+          className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
         >
           <option value="Inasubiri">Inasubiri</option>
           <option value="Inashughulikiwa">Inashughulikiwa</option>
@@ -220,15 +276,48 @@ function RequestRow({ request, onSave }: RequestRowProps) {
         <button
           type="button"
           onClick={() => onSave(request.id, status, reply.trim())}
-          className="sm:col-span-2 h-9 px-3 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors"
+          className="h-9 px-3.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors"
         >
           Hifadhi
         </button>
+        {member?.phone && (
+          <a
+            href={buildSmsLink(member.phone, waMsg)}
+            className="h-9 px-3 rounded-lg bg-slate-100 hover:bg-navy-900 hover:text-white text-navy-900 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+          >
+            <Phone className="w-3 h-3" />
+            SMS
+          </a>
+        )}
+        {member?.email && (
+          <button
+            type="button"
+            onClick={() =>
+              onSendEmail({
+                heading: `Tuma Jibu la Ombi kwa ${member.name}`,
+                description:
+                  'Jibu hili litatumwa moja kwa moja kupitia Gmail pamoja na link ya kufungua mfumo.',
+                jobs: [
+                  {
+                    to: member.email!,
+                    recipientName: `${member.name} (${member.id})`,
+                    subject: `Jibu la Ombi - ${request.category} (${request.memberId})`,
+                    body: waMsg,
+                  },
+                ],
+              })
+            }
+            className="h-9 px-3 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+          >
+            <Mail className="w-3 h-3" />
+            Email
+          </button>
+        )}
         <a
           href={buildWhatsAppLink(waMsg)}
           target="_blank"
           rel="noopener noreferrer"
-          className="sm:col-span-2 h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+          className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
         >
           <Share2 className="w-3 h-3" />
           WhatsApp
@@ -242,10 +331,16 @@ export function LeaderPortal({
   leader,
   state,
   cloudUser,
+  gmailConnected,
+  gmailConnecting,
+  serverEmailStatus,
   onConnectCloud,
+  onConnectGmail,
+  onGmailAuthLost,
   onDisconnectCloud,
   onLogout,
   onOpenDoc,
+  onOpenPolicy,
   onPublishAnnouncement,
   onUpdateAnnouncement,
   onToggleAnnouncementPin,
@@ -270,6 +365,7 @@ export function LeaderPortal({
   onImportJson,
   onToast,
 }: LeaderPortalProps) {
+  const { lang } = useLanguage();
   const [activeTab, setActiveTab] = useState<LeaderTab>('dashibodi');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -288,6 +384,13 @@ export function LeaderPortal({
   const [payMethod, setPayMethod] = useState<PaymentMethod>('M-Pesa');
   const [payRef, setPayRef] = useState('');
   const [payNotes, setPayNotes] = useState('');
+  const [payPhone, setPayPhone] = useState('');
+  const [payGroup, setPayGroup] = useState('');
+  const [payDateTime, setPayDateTime] = useState('');
+  const [smsText, setSmsText] = useState('');
+  const [parsedSms, setParsedSms] = useState<ParsedPaymentSms | null>(null);
+  const [activeSmsHash, setActiveSmsHash] = useState('');
+  const [activeTxKey, setActiveTxKey] = useState('');
 
   // Member table search & sort
   const [searchQuery, setSearchQuery] = useState('');
@@ -305,6 +408,11 @@ export function LeaderPortal({
   // Automatic overdue contribution reminder state
   const [reminderMonth, setReminderMonth] = useState<MonthKey>(() => getCurrentCycleMonth());
   const [sendingGroupReminder, setSendingGroupReminder] = useState(false);
+
+  // Direct Gmail sending confirmation modal state
+  const [pendingEmailBatch, setPendingEmailBatch] = useState<PendingEmailBatch | null>(null);
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailProgress, setEmailProgress] = useState<{ sent: number; total: number } | null>(null);
 
   // Leader election & term management state
   const [promoteTargetId, setPromoteTargetId] = useState('');
@@ -348,6 +456,15 @@ export function LeaderPortal({
     }
   }, [state.members, payMemberId, resetTargetId, promoteTargetId]);
 
+  useEffect(() => {
+    if (!pendingEmailBatch || emailSending) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPendingEmailBatch(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingEmailBatch, emailSending]);
+
   const importInputRef = useRef<HTMLInputElement>(null);
 
   // Aggregate KPIs
@@ -379,6 +496,8 @@ export function LeaderPortal({
     .map((m) => ({ member: m, summary: getOverdueSummary(m, reminderMonth) }))
     .filter((entry) => entry.summary.totalOwed > 0);
   const overdueTotalAmount = overdueEntries.reduce((sum, e) => sum + e.summary.totalOwed, 0);
+  const membersWithEmail = state.members.filter((m) => Boolean(m.email));
+  const overdueWithEmail = overdueEntries.filter((e) => Boolean(e.member.email));
 
   const navItems = NAV_ITEMS.map((item) =>
     item.id === 'wanachama'
@@ -415,16 +534,132 @@ export function LeaderPortal({
       setAnnTitle('');
       setAnnBody('');
       setAnnPinned(false);
+    } catch {
+      onToast('Imeshindikana kutuma taarifa. Tafadhali jaribu tena.', 'error');
     } finally {
       setAnnSubmitting(false);
     }
+  };
+
+  const computedActiveTxKey =
+    activeTxKey ||
+    buildTransactionEventKey({
+      senderPhone: payPhone,
+      memberId: payMemberId,
+      amount: Number(payAmount || 0),
+      dateText: payDateTime,
+    });
+
+  const activeDuplicate = findDuplicateTransaction(state.transactions, {
+    ref: payRef,
+    smsHash: activeSmsHash || (smsText.trim() ? computeSmsFingerprint(smsText) : ''),
+    txKey: computedActiveTxKey,
+    senderPhone: payPhone,
+    memberId: payMemberId,
+    amount: Number(payAmount || 0),
+    dateText: payDateTime,
+  });
+
+  const handleParseSmsText = (rawText: string, notify = false) => {
+    setSmsText(rawText);
+    const trimmed = rawText.trim();
+    if (!trimmed) {
+      setParsedSms(null);
+      setActiveSmsHash('');
+      setActiveTxKey('');
+      return;
+    }
+
+    const parsed = parsePaymentSms(trimmed, state.members);
+    setParsedSms(parsed);
+    setActiveSmsHash(parsed.smsHash);
+    setActiveTxKey(parsed.txKey);
+
+    const dup = findDuplicateTransaction(state.transactions, {
+      ref: parsed.ref,
+      smsHash: parsed.smsHash,
+      txKey: parsed.txKey,
+      senderPhone: parsed.senderPhone,
+      memberId: parsed.matchedMemberId || undefined,
+      amount: parsed.amount,
+      dateText: parsed.dateText,
+    });
+
+    // Always fill fields so the leader can inspect every value from the SMS
+    setPayMethod(parsed.method);
+    setPayType(parsed.paymentType);
+    if (parsed.detectedMonth) setPayMonth(parsed.detectedMonth);
+    if (parsed.amount) setPayAmount(String(parsed.amount));
+    setPayRef(parsed.ref || '');
+    setPayPhone(parsed.senderPhone || '');
+    setPayGroup(parsed.groupName || '');
+    setPayDateTime(parsed.dateText || '');
+    if (parsed.matchedMemberId) setPayMemberId(parsed.matchedMemberId);
+
+    const noteParts: string[] = [];
+    if (parsed.senderName) noteParts.push(`Kutoka: ${parsed.senderName}`);
+    if (parsed.senderPhone) noteParts.push(parsed.senderPhone);
+    if (parsed.groupName) noteParts.push(`Kikundi: ${parsed.groupName}`);
+    if (parsed.dateText) noteParts.push(`Tarehe: ${parsed.dateText}`);
+    if (noteParts.length > 0) {
+      setPayNotes(noteParts.join(' · ').slice(0, 220));
+    }
+
+    if (dup) {
+      if (notify) {
+        onToast(
+          `MUAMALA UMEKATALIWA: Tayari uliingizwa kwa ${dup.matchedTx.memberName} (${dup.matchedTx.dateText}).`,
+          'error'
+        );
+      }
+      return;
+    }
+
+    if (notify) {
+      if (parsed.confidence === 'high') {
+        onToast('Taarifa zote za SMS zimejibeba kwenye fomu. Hakiki kisha bonyeza "Tuma na Hifadhi".');
+      } else if (parsed.confidence === 'partial') {
+        onToast('Sehemu ya taarifa imesomwa. Hakiki vipengele vilivyobaki kisha hifadhi.', 'info');
+      } else {
+        onToast('Imeshindikana kutambua taarifa za kutosha. Hakikisha umebandika SMS kamili.', 'info');
+      }
+    }
+  };
+
+  const handleClearSms = () => {
+    setSmsText('');
+    setParsedSms(null);
+    setActiveSmsHash('');
+    setActiveTxKey('');
+    setPayPhone('');
+    setPayGroup('');
+    setPayDateTime('');
+    setPayAmount('');
+    setPayRef('');
+    setPayNotes('');
   };
 
   const handlePaymentSubmit = (e: FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(payAmount);
     if (!payMemberId || numericAmount <= 0) return;
-    onRecordPayment({
+
+    if (activeDuplicate) {
+      const existing = activeDuplicate.matchedTx;
+      onToast(
+        `MUAMALA UMEKATALIWA: ${
+          activeDuplicate.reason === 'sms'
+            ? 'Meseji hii tayari ilishaingizwa'
+            : activeDuplicate.reason === 'event'
+              ? 'Muamala huu (simu/kiasi/tarehe & muda) tayari ulishaingizwa'
+              : `Msimbo (${payRef.trim()}) tayari ulishaingizwa`
+        } kwa ${existing.memberName} (${existing.dateText}).`,
+        'error'
+      );
+      return;
+    }
+
+    const saved = onRecordPayment({
       memberId: payMemberId,
       type: payType,
       month: payMonth,
@@ -432,11 +667,30 @@ export function LeaderPortal({
       method: payMethod,
       ref: payRef.trim() || '—',
       notes: payNotes.trim(),
+      senderPhone: payPhone.trim() || undefined,
+      groupName: payGroup.trim() || undefined,
+      txDateTime: payDateTime.trim() || undefined,
+      txKey: computedActiveTxKey || undefined,
+      smsHash: activeSmsHash || undefined,
     });
-    setPayAmount('');
-    setPayRef('');
-    setPayNotes('');
+
+    if (saved) {
+      setPayAmount('');
+      setPayRef('');
+      setPayNotes('');
+      setPayPhone('');
+      setPayGroup('');
+      setPayDateTime('');
+      setSmsText('');
+      setParsedSms(null);
+      setActiveSmsHash('');
+      setActiveTxKey('');
+    }
   };
+
+  const protectedTxCount = state.transactions.filter(
+    (t) => Boolean(normalizeRefCode(t.ref)) || Boolean(t.smsHash) || Boolean(t.txKey)
+  ).length;
 
   const handleExportJson = () => {
     downloadTextFile(
@@ -618,9 +872,226 @@ export function LeaderPortal({
         pinned: true,
         body: `Habari wanachama wote wa M-KOBA Nyambono (NYASECO),\n\nMfumo umeonyesha kuwa kuna wanachama ${overdueEntries.length} ambao bado hawajakamilisha michango yao ya mwezi hadi ${MONTH_LABEL[reminderMonth]}.\n\nKwa kuzingatia faragha, majina na madeni binafsi hayajawekwa hadharani hapa. Tafadhali ingia kwenye akaunti yako binafsi kuona kikumbusho chako, miezi uliyopitisha, na kiasi kamili unachotakiwa kulipa.\n\nAsanteni kwa ushirikiano wenu!`,
       });
+    } catch {
+      onToast('Imeshindikana kutuma kikumbusho. Tafadhali jaribu tena.', 'error');
     } finally {
       setSendingGroupReminder(false);
     }
+  };
+
+  const useServerEmail = serverEmailStatus.configured;
+  const serverProviderLabel =
+    serverEmailStatus.provider === 'resend'
+      ? 'Resend'
+      : serverEmailStatus.provider === 'brevo'
+        ? 'Brevo'
+        : 'Server';
+
+  const openEmailConfirmation = async (batch: PendingEmailBatch) => {
+    if (batch.jobs.length === 0) {
+      onToast('Hakuna mwanachama mwenye barua pepe (Email) iliyohifadhiwa bado.', 'info');
+      return;
+    }
+    if (useServerEmail) {
+      if (!cloudUser) {
+        onToast(
+          'Ingia kwa "Email na Password" ya kiongozi au unganisha Google kwanza ili kutuma barua pepe kupitia server.',
+          'info'
+        );
+        return;
+      }
+      setPendingEmailBatch(batch);
+      return;
+    }
+    if (gmailConnecting) {
+      onToast('Inaunganisha Gmail, subiri kidogo...', 'info');
+      return;
+    }
+    if (!gmailConnected) {
+      try {
+        const ok = await onConnectGmail(Boolean(cloudUser));
+        if (!ok) return;
+      } catch {
+        onToast('Imeshindikana kuunganisha Gmail. Tafadhali jaribu tena.', 'error');
+        return;
+      }
+    }
+    setPendingEmailBatch(batch);
+  };
+
+  const handleConfirmSendEmails = async () => {
+    if (!pendingEmailBatch || emailSending) return;
+    const jobs = pendingEmailBatch.jobs;
+    setEmailSending(true);
+    setEmailProgress({ sent: 0, total: jobs.length });
+    let sentCount = 0;
+    let failedCount = 0;
+    let authLost = false;
+    let scopeMissing = false;
+    let apiDisabled = false;
+    let rateLimited = false;
+    let serverErrorMsg = '';
+
+    for (const job of jobs) {
+      try {
+        if (useServerEmail) {
+          await sendEmailViaServer({
+            to: job.to,
+            subject: job.subject,
+            body: job.body,
+          });
+        } else {
+          await sendEmailViaGmail({
+            to: job.to,
+            subject: job.subject,
+            body: job.body,
+          });
+        }
+        sentCount += 1;
+        setEmailProgress({ sent: sentCount, total: jobs.length });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (useServerEmail) {
+          if (msg === 'SERVER_AUTH_REQUIRED' || msg === 'AUTH_REQUIRED' || msg === 'INVALID_TOKEN') {
+            serverErrorMsg = 'Tafadhali ingia tena kwa akaunti ya email ya kiongozi ili kutuma ujumbe.';
+            break;
+          }
+          if (msg === 'EMAIL_NOT_VERIFIED') {
+            serverErrorMsg = 'Thibitisha barua pepe yako kupitia link iliyotumwa kwenye inbox yako kwanza.';
+            break;
+          }
+          if (msg === 'SENDER_NOT_AUTHORIZED') {
+            serverErrorMsg =
+              'Email hii haina ruhusa ya kutuma ujumbe kupitia server. Wasiliana na mwenyekiti.';
+            break;
+          }
+          if (msg === 'RATE_LIMITED') {
+            rateLimited = true;
+            break;
+          }
+          failedCount += 1;
+          continue;
+        }
+        if (msg === 'GMAIL_AUTH_REQUIRED') {
+          authLost = true;
+          onGmailAuthLost();
+          break;
+        }
+        if (msg === 'GMAIL_SCOPE_MISSING') {
+          scopeMissing = true;
+          onGmailAuthLost();
+          break;
+        }
+        if (msg === 'GMAIL_API_DISABLED') {
+          apiDisabled = true;
+          break;
+        }
+        if (msg === 'GMAIL_RATE_LIMIT') {
+          rateLimited = true;
+          break;
+        }
+        failedCount += 1;
+      }
+    }
+
+    setEmailSending(false);
+    setEmailProgress(null);
+    setPendingEmailBatch(null);
+
+    if (serverErrorMsg) {
+      onToast(
+        sentCount > 0 ? `Zimetumwa ${sentCount}. ${serverErrorMsg}` : serverErrorMsg,
+        'error'
+      );
+      return;
+    }
+
+    if (apiDisabled) {
+      onToast(
+        'Huduma ya Gmail API haijawashwa kwenye mradi wa Google Cloud bado. Washa Gmail API kisha jaribu tena.',
+        'error'
+      );
+      return;
+    }
+
+    if (rateLimited) {
+      onToast(
+        sentCount > 0
+          ? `Zimetumwa ${sentCount}. Umefikia kikomo cha muda cha kutuma email, jaribu tena baadaye.`
+          : 'Umefikia kikomo cha kutuma barua pepe kwa sasa. Jaribu tena baadaye.',
+        'error'
+      );
+      return;
+    }
+
+    if (scopeMissing) {
+      onToast(
+        sentCount > 0
+          ? `Zimetumwa ${sentCount}. Bonyeza "Washa Gmail" na uweke tiki kwenye ruhusa ya Gmail.`
+          : 'Ruhusa ya kutuma Gmail haikutolewa. Bonyeza "Washa Gmail" na uweke tiki kwenye ruhusa ya Gmail.',
+        'error'
+      );
+      return;
+    }
+
+    if (authLost) {
+      onToast(
+        sentCount > 0
+          ? `Zimetumwa ${sentCount}. Tafadhali bonyeza "Washa Gmail" kutuma zilizobaki.`
+          : 'Ruhusa ya Gmail imeisha muda. Bonyeza "Washa Gmail" kuunganisha tena.',
+        'error'
+      );
+      return;
+    }
+
+    if (failedCount === 0) {
+      onToast(
+        useServerEmail
+          ? `Barua pepe ${sentCount} zimetumwa moja kwa moja kupitia ${serverProviderLabel}!`
+          : `Barua pepe ${sentCount} zimetumwa moja kwa moja kupitia Gmail!`
+      );
+    } else {
+      onToast(
+        `Zimetumwa ${sentCount} kati ya ${jobs.length}. ${failedCount} zimeshindikana.`,
+        'error'
+      );
+    }
+  };
+
+  const handleQueueAnnouncementEmails = () => {
+    if (!annTitle.trim() || !annBody.trim()) {
+      onToast('Andika kichwa na ujumbe wa taarifa kwanza.', 'info');
+      return;
+    }
+    const fullBody = buildAnnouncementNotificationText(
+      annTitle.trim(),
+      annCategory,
+      annBody.trim()
+    );
+    const subject = `M-KOBA Nyambono (${annCategory}): ${annTitle.trim()}`;
+    void openEmailConfirmation({
+      heading: `Thibitisha Kutuma Taarifa kwa Email (${useServerEmail ? serverProviderLabel : 'Gmail'})`,
+      description: `Taarifa hii itatumwa moja kwa moja pamoja na link ya kufungua mfumo kwa wanachama ${membersWithEmail.length} wenye barua pepe.`,
+      jobs: membersWithEmail.map((m) => ({
+        to: m.email!,
+        recipientName: `${m.name} (${m.id})`,
+        subject,
+        body: fullBody,
+      })),
+    });
+  };
+
+  const handleQueueBulkOverdueEmails = () => {
+    void openEmailConfirmation({
+      heading: `Thibitisha Kutuma Vikumbusho kwa Email (${useServerEmail ? serverProviderLabel : 'Gmail'})`,
+      description: `Kila mwanachama atapokea barua pepe yake binafsi yenye miezi aliyopitisha, kiasi kamili anachotakiwa kulipa, na link ya kufungua akaunti yake moja kwa moja.`,
+      jobs: overdueWithEmail.map(({ member: m, summary }) => ({
+        to: m.email!,
+        recipientName: `${m.name} (${m.id})`,
+        subject: `Kikumbusho cha Mchango - M-KOBA Nyambono (hadi ${MONTH_LABEL[reminderMonth]})`,
+        body: summary.reminderMessage,
+      })),
+    });
   };
 
   const handlePromoteLeaderSubmit = (e: FormEvent) => {
@@ -634,9 +1105,35 @@ export function LeaderPortal({
     }
   };
 
-  const currentTabLabel = navItems.find((item) => item.id === activeTab)?.label || 'Dashibodi';
+  const localizedNavItems = navItems.map((item) => {
+    switch (item.id) {
+      case 'dashibodi':
+        return { ...item, label: tx(lang, 'Dashibodi', 'Dashboard') };
+      case 'taarifa':
+        return { ...item, label: tx(lang, 'Taarifa & Matangazo', 'Announcements') };
+      case 'wanachama':
+        return { ...item, label: tx(lang, 'Wanachama', 'Members') };
+      case 'malipo':
+        return { ...item, label: tx(lang, 'Rekodi Malipo', 'Record Payment') };
+      case 'maombi':
+        return { ...item, label: tx(lang, 'Maombi', 'Requests') };
+      case 'utawala':
+        return { ...item, label: tx(lang, 'Vikao & Katiba', 'Meetings & Rules') };
+      case 'ripoti':
+        return { ...item, label: tx(lang, 'Ripoti & Backup', 'Reports & Backup') };
+      case 'usalama':
+        return { ...item, label: tx(lang, 'Usalama & Audit', 'Security & Audit') };
+      default:
+        return item;
+    }
+  });
+  const currentTabLabel =
+    localizedNavItems.find((item) => item.id === activeTab)?.label ||
+    tx(lang, 'Dashibodi', 'Dashboard');
 
-  const CloudBanner = () => (
+  const leaderPassport = sanitizeImageSrc(leader.passport);
+
+  const cloudBanner = (
     <div
       className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
         cloudUser
@@ -657,41 +1154,71 @@ export function LeaderPortal({
                 Usambazaji wa Moja kwa Moja Umeunganishwa ({cloudUser.email})
               </p>
               <p className="text-emerald-800/90 mt-0.5">
-                Kila tangazo, muhtasari wa kikao, kalenda, katiba, au Live Feed unayoijaza
-                inawafikia wanachama wote papo hapo kwenye simu na vifaa vyao vyote.
+                Taarifa zote zinawafikia wanachama live.{' '}
+                {useServerEmail
+                  ? `Utumaji wa barua pepe kupitia server (${serverProviderLabel}) uko tayari bila kuwasha Gmail.`
+                  : gmailConnected
+                    ? 'Gmail iko tayari kutuma barua pepe moja kwa moja.'
+                    : 'Bofya "Washa Gmail" (au weka RESEND/BREVO API key kwenye server ili utume bila kuwasha Gmail).'}
               </p>
             </>
           ) : (
             <>
               <p className="font-semibold">
-                Unganisha Google Sync kutuma taarifa kwa wanachama wote (Live)
+                {useServerEmail
+                  ? `Huduma ya email ya server (${serverProviderLabel}) iko tayari`
+                  : 'Unganisha Google Sync & Gmail kutuma taarifa live na kwa barua pepe'}
               </p>
               <p className="text-slate-700 mt-0.5">
-                Bila kuunganisha, taarifa zinahifadhiwa kwenye kifaa hiki pekee. Unganisha akaunti
-                ya Google ya kiongozi (`rajabupius25@gmail.com`) kusambaza kwa kila mtu papo hapo.
+                {useServerEmail
+                  ? 'Ingia kwa Email & Password ya kiongozi au unganisha Google Sync ili kutuma matangazo live na barua pepe moja kwa moja bila kuwasha Gmail.'
+                  : 'Unganisha akaunti ya Google ya kiongozi (`rajabupius25@gmail.com`) kusambaza matangazo live na kutuma barua pepe moja kwa moja kwa wanachama.'}
               </p>
             </>
           )}
         </div>
       </div>
 
-      <div className="shrink-0">
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
         {cloudUser ? (
-          <button
-            type="button"
-            onClick={onDisconnectCloud}
-            className="px-3.5 py-2 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-800 text-xs font-semibold transition-colors whitespace-nowrap"
-          >
-            Tenganisha
-          </button>
+          <>
+            {!useServerEmail && !gmailConnected && (
+              <button
+                type="button"
+                disabled={gmailConnecting}
+                onClick={() => void onConnectGmail(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                {gmailConnecting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Mail className="w-3.5 h-3.5" />
+                )}
+                {gmailConnecting ? 'Inaunganisha...' : 'Washa Gmail'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={gmailConnecting}
+              onClick={onDisconnectCloud}
+              className="px-3.5 py-2 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-50 disabled:opacity-50 text-emerald-800 text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              Tenganisha
+            </button>
+          </>
         ) : (
           <button
             type="button"
+            disabled={gmailConnecting}
             onClick={onConnectCloud}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap"
           >
-            <Cloud className="w-3.5 h-3.5" />
-            Unganisha Google Sync
+            {gmailConnecting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Cloud className="w-3.5 h-3.5" />
+            )}
+            {gmailConnecting ? 'Inaunganisha...' : 'Unganisha Google & Gmail'}
           </button>
         )}
       </div>
@@ -721,6 +1248,103 @@ export function LeaderPortal({
           onClose={() => setEditingTx(null)}
         />
       )}
+      {pendingEmailBatch && (
+        <div
+          className="fixed inset-0 z-50 bg-navy-950/60 flex items-center justify-center p-4 no-print"
+          onClick={() => {
+            if (!emailSending) setPendingEmailBatch(null);
+          }}
+        >
+          <div
+            className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-navy-900 text-gold-400 flex items-center justify-center shrink-0">
+                  <Mail className="w-4 h-4" />
+                </div>
+                <h3 className="font-display text-sm font-bold text-navy-900 truncate">
+                  {pendingEmailBatch.heading}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={emailSending}
+                onClick={() => setPendingEmailBatch(null)}
+                aria-label="Funga"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+              <p className="text-slate-600 leading-relaxed">{pendingEmailBatch.description}</p>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <p className="font-semibold text-navy-900">
+                  Wapokeaji ({pendingEmailBatch.jobs.length}):
+                </p>
+                <ul className="space-y-1 max-h-28 overflow-y-auto font-mono text-[11px] text-slate-700">
+                  {pendingEmailBatch.jobs.slice(0, 12).map((j) => (
+                    <li key={`${j.to}-${j.recipientName}`} className="truncate">
+                      • {j.recipientName} — {j.to}
+                    </li>
+                  ))}
+                  {pendingEmailBatch.jobs.length > 12 && (
+                    <li className="text-slate-500 italic">
+                      ...na wengine {pendingEmailBatch.jobs.length - 12}
+                    </li>
+                  )}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-semibold text-navy-900">Kichwa (Subject):</p>
+                <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-800">
+                  {pendingEmailBatch.jobs[0]?.subject}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-semibold text-navy-900">Mfano wa Ujumbe:</p>
+                <pre className="rounded-lg border border-slate-200 bg-white p-3 text-[11px] text-slate-700 whitespace-pre-wrap font-sans leading-relaxed max-h-40 overflow-y-auto">
+                  {pendingEmailBatch.jobs[0]?.body}
+                </pre>
+              </div>
+
+              {emailProgress && (
+                <div className="rounded-lg bg-gold-50 border border-gold-500/40 px-3 py-2 text-navy-900 font-semibold">
+                  Inatuma kupitia Gmail... {emailProgress.sent} / {emailProgress.total}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={emailSending}
+                onClick={() => setPendingEmailBatch(null)}
+                className="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold disabled:opacity-50"
+              >
+                Ghairi
+              </button>
+              <button
+                type="button"
+                disabled={emailSending}
+                onClick={() => void handleConfirmSendEmails()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold disabled:opacity-60"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                {emailSending
+                  ? 'Inatuma...'
+                  : `Thibitisha na Tuma (${pendingEmailBatch.jobs.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <input
         ref={importInputRef}
         type="file"
@@ -735,12 +1359,14 @@ export function LeaderPortal({
           <EmblemLogo logo={state.logo} className="w-10 h-10" />
           <div className="min-w-0">
             <p className="font-display font-bold text-sm truncate">M-KOBA Nyambono</p>
-            <p className="text-[11px] text-gold-400 truncate">Dashibodi ya Kiongozi</p>
+            <p className="text-[11px] text-gold-400 truncate">
+              {tx(lang, 'Dashibodi ya Kiongozi', 'Leader Dashboard')}
+            </p>
           </div>
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
-          {navItems.map((item) => {
+          {localizedNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -773,7 +1399,15 @@ export function LeaderPortal({
         <div className="p-4 border-t border-white/10 space-y-3">
           <div className="flex items-center gap-3 px-1">
             <div className="w-9 h-9 rounded-full overflow-hidden border border-gold-500/70 bg-navy-800 flex items-center justify-center text-xs font-bold shrink-0">
-              {getInitials(leader.name)}
+              {leaderPassport ? (
+                <img
+                  src={leaderPassport}
+                  alt={leader.name}
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                getInitials(leader.name)
+              )}
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold truncate">{leader.name}</p>
@@ -785,11 +1419,19 @@ export function LeaderPortal({
           </div>
           <button
             type="button"
+            onClick={() => onOpenPolicy('privacy')}
+            className="w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 text-[11px] font-medium transition-colors"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            {tx(lang, 'Sera & Masharti', 'Policies & Terms')}
+          </button>
+          <button
+            type="button"
             onClick={onLogout}
             className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-white/10 hover:bg-rose-600 text-xs font-semibold text-white transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Toka
+            {tx(lang, 'Toka', 'Sign Out')}
           </button>
         </div>
       </aside>
@@ -819,7 +1461,7 @@ export function LeaderPortal({
               </button>
             </div>
             <nav className="flex-1 space-y-1">
-              {navItems.map((item) => {
+              {localizedNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -847,14 +1489,27 @@ export function LeaderPortal({
                 );
               })}
             </nav>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-rose-600 text-white text-xs font-semibold"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Toka
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenPolicy('privacy');
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-slate-200 hover:bg-white/10 text-xs font-medium"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {tx(lang, 'Sera & Masharti', 'Policies & Terms')}
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-rose-600 text-white text-xs font-semibold"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                {tx(lang, 'Toka', 'Sign Out')}
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -881,27 +1536,28 @@ export function LeaderPortal({
               <Menu className="w-5 h-5" />
             </button>
             <div className="text-sm text-slate-500 truncate">
-              <span className="hidden sm:inline">Kiongozi / </span>
+              <span className="hidden sm:inline">{tx(lang, 'Kiongozi', 'Leader')} / </span>
               <span className="font-display font-bold text-navy-900">{currentTabLabel}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageToggle />
             <button
               type="button"
               onClick={() => setActiveTab('taarifa')}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-navy-900 text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <Bell className="w-3.5 h-3.5" />
-              Tuma Taarifa
+              {tx(lang, 'Tuma Taarifa', 'Post Update')}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('malipo')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <PlusCircle className="w-3.5 h-3.5" />
-              Rekodi Malipo
+              <span className="hidden sm:inline">{tx(lang, 'Rekodi Malipo', 'Record Payment')}</span>
             </button>
           </div>
         </header>
@@ -910,7 +1566,7 @@ export function LeaderPortal({
           {/* 1. DASHBOARD */}
           {activeTab === 'dashibodi' && (
             <>
-              <CloudBanner />
+              {cloudBanner}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white rounded-xl border border-slate-200 p-5">
@@ -1032,7 +1688,9 @@ export function LeaderPortal({
                                 type="button"
                                 onClick={() => {
                                   setConfirmDeleteFeedId(null);
-                                  void onDeleteFeedEntry(item);
+                                  void onDeleteFeedEntry(item).catch(() => {
+                                    onToast('Imeshindikana kufuta ujumbe. Jaribu tena.', 'error');
+                                  });
                                 }}
                                 className="px-2 py-0.5 rounded bg-rose-700 text-white font-semibold"
                               >
@@ -1077,7 +1735,7 @@ export function LeaderPortal({
           {/* 2. LEADER ANNOUNCEMENTS BROADCAST */}
           {activeTab === 'taarifa' && (
             <div className="space-y-6">
-              <CloudBanner />
+              {cloudBanner}
 
               <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
                 <div>
@@ -1149,14 +1807,31 @@ export function LeaderPortal({
                       Bandika tangazo hili juu kabisa kwa wanachama wote
                     </label>
 
-                    <button
-                      type="submit"
-                      disabled={annSubmitting}
-                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-gold-500 hover:bg-gold-400 disabled:opacity-60 text-navy-950 text-xs font-bold transition-colors whitespace-nowrap"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {annSubmitting ? 'Inatuma...' : 'Tuma kwa Wanachama Wote'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={gmailConnecting}
+                        onClick={handleQueueAnnouncementEmails}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                      >
+                        {gmailConnecting ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Mail className="w-3.5 h-3.5" />
+                        )}
+                        {gmailConnecting
+                          ? 'Inaunganisha...'
+                          : `Tuma Email (${membersWithEmail.length})`}
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={annSubmitting}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-gold-500 hover:bg-gold-400 disabled:opacity-60 text-navy-950 text-xs font-bold transition-colors whitespace-nowrap"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        {annSubmitting ? 'Inatuma...' : 'Tuma kwa Wanachama Wote'}
+                      </button>
+                    </div>
                   </div>
                 </form>
               </section>
@@ -1194,6 +1869,21 @@ export function LeaderPortal({
                     </select>
                     <button
                       type="button"
+                      disabled={overdueWithEmail.length === 0 || gmailConnecting}
+                      onClick={handleQueueBulkOverdueEmails}
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-navy-900 text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      {gmailConnecting ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Mail className="w-3.5 h-3.5" />
+                      )}
+                      {gmailConnecting
+                        ? 'Inaunganisha...'
+                        : `Tuma Email (${overdueWithEmail.length})`}
+                    </button>
+                    <button
+                      type="button"
                       disabled={sendingGroupReminder || overdueEntries.length === 0}
                       onClick={() => void handleSendGroupReminder()}
                       className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap"
@@ -1220,42 +1910,121 @@ export function LeaderPortal({
                         </strong>
                       </span>
                     </div>
-                    <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                      {overdueEntries.map(({ member: m, summary }) => (
-                        <div
-                          key={m.id}
-                          className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="font-semibold text-navy-900">
-                              <span className="font-mono text-[11px] text-slate-500 mr-1.5">
-                                {m.id}
+                    <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+                      {overdueEntries.map(({ member: m, summary }) => {
+                        const subject = `Kikumbusho cha Mchango - M-KOBA Nyambono (hadi ${MONTH_LABEL[reminderMonth]})`;
+                        return (
+                          <div
+                            key={m.id}
+                            className="px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="font-semibold text-navy-900">
+                                <span className="font-mono text-[11px] text-slate-500 mr-1.5">
+                                  {m.id}
+                                </span>
+                                {m.name}
+                              </p>
+                              <p className="text-[11px] text-slate-600 leading-relaxed">
+                                Miezi:{' '}
+                                {summary.unpaidMonths
+                                  .map((u) => `${u.label} (${fmtTSh(u.owed)})`)
+                                  .join(' · ')}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 pt-0.5">
+                                {m.phone && (
+                                  <span className="inline-flex items-center gap-1 font-mono">
+                                    <Phone className="w-3 h-3" />
+                                    {m.phone}
+                                  </span>
+                                )}
+                                {m.email && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Mail className="w-3 h-3" />
+                                    {m.email}
+                                  </span>
+                                )}
+                                {!m.phone && !m.email && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingMember(m)}
+                                    className="text-navy-900 underline underline-offset-2 font-medium"
+                                  >
+                                    + Weka simu / email
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <span className="font-mono tabular-nums font-bold text-rose-700 whitespace-nowrap mr-1">
+                                {fmtTSh(summary.totalOwed)}
                               </span>
-                              {m.name}
-                            </p>
-                            <p className="text-[11px] text-slate-600 leading-relaxed">
-                              Miezi:{' '}
-                              {summary.unpaidMonths
-                                .map((u) => `${u.label} (${fmtTSh(u.owed)})`)
-                                .join(' · ')}
-                            </p>
+                              {m.phone ? (
+                                <a
+                                  href={buildSmsLink(m.phone, summary.reminderMessage)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-navy-900 hover:text-white text-navy-900 text-[11px] font-semibold transition-colors whitespace-nowrap"
+                                >
+                                  <Phone className="w-3 h-3" />
+                                  SMS
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMember(m)}
+                                  title="Ongeza namba ya simu kwanza"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 text-[11px] font-semibold whitespace-nowrap"
+                                >
+                                  <Phone className="w-3 h-3" />
+                                  SMS
+                                </button>
+                              )}
+                              {m.email ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void openEmailConfirmation({
+                                      heading: `Tuma Kikumbusho kwa ${m.name}`,
+                                      description:
+                                        'Barua pepe hii itatumwa moja kwa moja kupitia Gmail pamoja na link ya kufungua mfumo.',
+                                      jobs: [
+                                        {
+                                          to: m.email!,
+                                          recipientName: `${m.name} (${m.id})`,
+                                          subject,
+                                          body: summary.reminderMessage,
+                                        },
+                                      ],
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-semibold transition-colors whitespace-nowrap"
+                                >
+                                  <Mail className="w-3 h-3" />
+                                  Email
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMember(m)}
+                                  title="Ongeza barua pepe kwanza"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 text-[11px] font-semibold whitespace-nowrap"
+                                >
+                                  <Mail className="w-3 h-3" />
+                                  Email
+                                </button>
+                              )}
+                              <a
+                                href={buildWhatsAppLink(summary.reminderMessage)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition-colors whitespace-nowrap"
+                              >
+                                <Share2 className="w-3 h-3" />
+                                WhatsApp
+                              </a>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-3 shrink-0">
-                            <span className="font-mono tabular-nums font-bold text-rose-700 whitespace-nowrap">
-                              {fmtTSh(summary.totalOwed)}
-                            </span>
-                            <a
-                              href={buildWhatsAppLink(summary.reminderMessage)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition-colors whitespace-nowrap"
-                            >
-                              <Share2 className="w-3 h-3" />
-                              Tuma WhatsApp
-                            </a>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </>
                 ) : (
@@ -1362,14 +2131,22 @@ export function LeaderPortal({
                                   getInitials(m.name)
                                 )}
                               </div>
-                              <span>
-                                {m.name}
-                                {m.isLeader && (
-                                  <span className="ml-2 text-[10px] font-medium text-gold-700">
-                                    · Kiongozi
-                                  </span>
+                              <div className="min-w-0">
+                                <span>
+                                  {m.name}
+                                  {m.isLeader && (
+                                    <span className="ml-2 text-[10px] font-medium text-gold-700">
+                                      · Kiongozi
+                                    </span>
+                                  )}
+                                </span>
+                                {(m.phone || m.email) && (
+                                  <div className="flex flex-wrap items-center gap-x-2 text-[10px] font-normal text-slate-500 mt-0.5">
+                                    {m.phone && <span className="font-mono">{m.phone}</span>}
+                                    {m.email && <span>{m.email}</span>}
+                                  </div>
                                 )}
-                              </span>
+                              </div>
                             </div>
                           </td>
                           <td className="py-2.5 px-4 font-mono tabular-nums text-right font-semibold text-emerald-700">
@@ -1482,14 +2259,168 @@ export function LeaderPortal({
           {/* 4. RECORD PAYMENT */}
           {activeTab === 'malipo' && (
             <div className="space-y-6">
+              {/* Safe Offline SMS Auto-Fill & Duplicate Blocker */}
+              <section className="bg-white rounded-xl border border-gold-500/45 p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-full bg-navy-900 text-gold-400 flex items-center justify-center shrink-0 mt-0.5">
+                      <ClipboardPaste className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2 className="font-display text-base font-bold text-navy-900">
+                        Bandika Ujumbe wa Muamala (M-Pesa / M-Koba)
+                      </h2>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Kopi SMS rasmi iliyoingia kwenye simu ya kikundi na uibandike hapa. Mfumo
+                        haugusi mtandao wa Vodacom; unajaza fomu moja kwa moja na{' '}
+                        <strong className="text-navy-900">
+                          hukataa muamala au meseji iliyokwisha ingizwa
+                        </strong>
+                        .
+                      </p>
+                    </div>
+                  </div>
+                  {smsText && (
+                    <button
+                      type="button"
+                      onClick={handleClearSms}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shrink-0"
+                    >
+                      Futa Ujumbe
+                    </button>
+                  )}
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={smsText}
+                  onChange={(e) => handleParseSmsText(e.target.value, false)}
+                  placeholder="Mfano: SHUKRANI JOHN SHEMU(255634723512) amechangia Sh.3,000.00 kwenye kikundi cha NYASECO 2016 tarehe 21/12/2026 at 21:23"
+                  className="w-full p-3 rounded-lg border border-slate-300 bg-slate-50/70 focus:bg-white text-xs sm:text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                    Ulinzi dhidi ya kurudia miamala: {protectedTxCount} miamala inalindwa kwa
+                    Ref/Simu/Tarehe/SMS
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!smsText.trim()}
+                    onClick={() => handleParseSmsText(smsText, true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5" />
+                    Chambua Tena
+                  </button>
+                </div>
+
+                {activeDuplicate && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-start gap-2.5 text-xs text-rose-900"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold">
+                        MUAMALA HUU UMEKATALIWA — TAYARI UMESHAJAZWA!
+                      </p>
+                      <p className="text-rose-800 leading-relaxed">
+                        {activeDuplicate.reason === 'sms'
+                          ? 'Meseji hii ya muamala tayari ilishatumika na kuhifadhiwa kwenye mfumo:'
+                          : activeDuplicate.reason === 'event'
+                            ? 'Muamala huu (simu/kiasi/tarehe & muda uleule) tayari ulishaingizwa kwenye mfumo:'
+                            : `Msimbo wa muamala (${activeDuplicate.matchedTx.ref}) tayari ulishatumika kwenye mfumo:`}{' '}
+                        <strong>
+                          {activeDuplicate.matchedTx.memberName} (
+                          {activeDuplicate.matchedTx.memberId})
+                        </strong>{' '}
+                        ·{' '}
+                        <span className="font-mono font-semibold">
+                          {fmtTSh(activeDuplicate.matchedTx.amount)}
+                        </span>{' '}
+                        · {activeDuplicate.matchedTx.label} · {activeDuplicate.matchedTx.dateText}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {!activeDuplicate && parsedSms && (
+                  <div
+                    className={`rounded-xl border px-4 py-3 flex items-start gap-2.5 text-xs ${
+                      parsedSms.confidence === 'high'
+                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-900'
+                        : 'border-gold-500/40 bg-gold-50 text-navy-900'
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        parsedSms.confidence === 'high' ? 'text-emerald-700' : 'text-gold-700'
+                      }`}
+                    />
+                    <div className="space-y-1">
+                      <p className="font-semibold">
+                        {parsedSms.confidence === 'high'
+                          ? 'Taarifa zimechambuliwa na kujazwa kiotomatiki hapa chini (Muamala Mpya)'
+                          : 'Sehemu ya taarifa imesomwa — tafadhali hakiki fomu hapa chini kabla ya kutuma'}
+                      </p>
+                      <p className="text-[11px] leading-relaxed">
+                        {parsedSms.senderName && (
+                          <>
+                            Jina (SMS): <strong>{parsedSms.senderName}</strong> ·{' '}
+                          </>
+                        )}
+                        {parsedSms.senderPhone && (
+                          <>
+                            Simu: <strong className="font-mono">{parsedSms.senderPhone}</strong> ·{' '}
+                          </>
+                        )}
+                        Kiasi:{' '}
+                        <strong className="font-mono">
+                          {parsedSms.amount ? fmtTSh(parsedSms.amount) : 'Haijapatikana'}
+                        </strong>
+                        {parsedSms.groupName && (
+                          <>
+                            {' '}
+                            · Kikundi: <strong>{parsedSms.groupName}</strong>
+                          </>
+                        )}
+                        {parsedSms.dateText && <> · Tarehe: {parsedSms.dateText}</>}
+                        {parsedSms.detectedMonth && (
+                          <>
+                            {' '}
+                            · Mwezi: <strong>{MONTH_LABEL[parsedSms.detectedMonth]}</strong>
+                          </>
+                        )}
+                        {parsedSms.ref && (
+                          <>
+                            {' '}
+                            · Ref: <strong className="font-mono">{parsedSms.ref}</strong>
+                          </>
+                        )}
+                      </p>
+                      {!parsedSms.matchedMemberId && parsedSms.senderName && (
+                        <p className="text-[11px] font-semibold text-amber-800">
+                          Chagua mwanachama anayelingana na &ldquo;{parsedSms.senderName}&rdquo;
+                          kwenye kisanduku cha Mwanachama hapa chini (namba ya simu itahifadhiwa
+                          kwenye wasifu wake kwa utambuzi wa kiotomatiki wakati mwingine).
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+
               <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 space-y-4">
                 <div>
                   <h2 className="font-display text-lg font-bold text-navy-900">
                     Rekodi Malipo Mapya
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Taarifa inaingia kwenye Live Feed ya uwazi bila kufichua kiasi wala deni;
-                    mhusika anapokea risiti kamili.
+                    Hakiki taarifa zilizojiweka kiotomatiki kutoka kwenye SMS, kisha bonyeza{' '}
+                    <strong>Tuma na Hifadhi</strong>. Mwanachama ataongezewa mwezi husika na
+                    kupokea risiti ya kupakua.
                   </p>
                 </div>
 
@@ -1517,6 +2448,19 @@ export function LeaderPortal({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Namba ya Simu (SMS)
+                    </label>
+                    <input
+                      type="text"
+                      value={payPhone}
+                      onChange={(e) => setPayPhone(e.target.value)}
+                      placeholder="Mf: 255634723512"
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Aina ya Malipo
                     </label>
                     <select
@@ -1534,7 +2478,7 @@ export function LeaderPortal({
                   {payType === 'mchango' && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Mwezi
+                        Mwezi Husika
                       </label>
                       <select
                         value={payMonth}
@@ -1561,8 +2505,34 @@ export function LeaderPortal({
                       required
                       value={payAmount}
                       onChange={(e) => setPayAmount(e.target.value)}
-                      placeholder="Mf: 2000"
+                      placeholder="Mf: 3000"
                       className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono font-bold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Kikundi / Akaunti
+                    </label>
+                    <input
+                      type="text"
+                      value={payGroup}
+                      onChange={(e) => setPayGroup(e.target.value)}
+                      placeholder="Mf: NYASECO 2016"
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tarehe &amp; Muda wa Muamala
+                    </label>
+                    <input
+                      type="text"
+                      value={payDateTime}
+                      onChange={(e) => setPayDateTime(e.target.value)}
+                      placeholder="Mf: 21/12/2026 21:23"
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono"
                     />
                   </div>
 
@@ -1585,18 +2555,22 @@ export function LeaderPortal({
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Msimbo wa Muamala
+                      Msimbo wa Muamala (Ref - Hiari)
                     </label>
                     <input
                       type="text"
                       value={payRef}
                       onChange={(e) => setPayRef(e.target.value)}
-                      placeholder="Mf: SJ823K9L"
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono"
+                      placeholder="Mf: SJ823K9L (au acha wazi)"
+                      className={`w-full h-10 px-3 rounded-lg border bg-white text-sm font-mono ${
+                        activeDuplicate
+                          ? 'border-rose-400 text-rose-800 focus:ring-rose-200'
+                          : 'border-slate-300'
+                      }`}
                     />
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Maelezo (Hiari)
                     </label>
@@ -1611,18 +2585,24 @@ export function LeaderPortal({
 
                   <button
                     type="submit"
-                    className="h-10 px-5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors whitespace-nowrap"
+                    disabled={Boolean(activeDuplicate)}
+                    className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-rose-700 disabled:opacity-75 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors whitespace-nowrap"
                   >
-                    Hifadhi na Toa Risiti
+                    <Send className="w-3.5 h-3.5" />
+                    {activeDuplicate ? 'Imekataliwa (Tayari Upo)' : 'Tuma na Hifadhi'}
                   </button>
                 </form>
               </section>
 
               <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-                <div className="p-5 border-b border-slate-100">
+                <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-display text-base font-bold text-navy-900">
                     Miamala Iliyorekodiwa ({state.transactions.length})
                   </h3>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Kuzuia kurudia Ref/Simu/Tarehe/SMS kumewezeshwa
+                  </span>
                 </div>
                 {state.transactions.length > 0 ? (
                   <div className="overflow-x-auto">
@@ -1632,7 +2612,7 @@ export function LeaderPortal({
                           <th className="py-2.5 px-4 font-semibold">Tarehe</th>
                           <th className="py-2.5 px-4 font-semibold">Mwanachama</th>
                           <th className="py-2.5 px-4 font-semibold">Malipo</th>
-                          <th className="py-2.5 px-4 font-semibold">Njia / Ref</th>
+                          <th className="py-2.5 px-4 font-semibold">Njia / Ref / Kikundi</th>
                           <th className="py-2.5 px-4 font-semibold text-right">Kiasi</th>
                           <th className="py-2.5 px-4 font-semibold text-center">Vitendo</th>
                         </tr>
@@ -1642,15 +2622,30 @@ export function LeaderPortal({
                           const m = state.members.find((x) => x.id === tx.memberId);
                           return (
                             <tr key={tx.id} className="hover:bg-slate-50">
-                              <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
-                                {tx.dateText}
+                              <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap font-mono text-[11px]">
+                                {tx.txDateTime || tx.dateText}
                               </td>
                               <td className="py-2.5 px-4 font-semibold text-navy-900 whitespace-nowrap">
-                                {tx.memberId} · {tx.memberName}
+                                <div>
+                                  {tx.memberId} · {tx.memberName}
+                                </div>
+                                {tx.senderPhone && (
+                                  <div className="font-mono font-normal text-[10px] text-slate-500">
+                                    {tx.senderPhone}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-4 text-slate-700">{tx.label}</td>
                               <td className="py-2.5 px-4 text-slate-500 font-mono text-[11px]">
-                                {tx.method} · {tx.ref}
+                                <div>
+                                  {tx.method}
+                                  {tx.ref && tx.ref !== '—' ? ` · ${tx.ref}` : ''}
+                                </div>
+                                {tx.groupName && (
+                                  <div className="font-sans text-[10px] text-slate-400">
+                                    {tx.groupName}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-right text-emerald-700 whitespace-nowrap">
                                 {fmtTSh(tx.amount)}
@@ -1749,7 +2744,13 @@ export function LeaderPortal({
               <div className="divide-y divide-slate-100">
                 {state.requests.length > 0 ? (
                   state.requests.map((req) => (
-                    <RequestRow key={req.id} request={req} onSave={onUpdateRequest} />
+                    <RequestRow
+                      key={req.id}
+                      request={req}
+                      member={state.members.find((m) => m.id === req.memberId)}
+                      onSave={onUpdateRequest}
+                      onSendEmail={(batch) => void openEmailConfirmation(batch)}
+                    />
                   ))
                 ) : (
                   <p className="py-12 text-center text-xs text-slate-400">
@@ -1763,7 +2764,7 @@ export function LeaderPortal({
           {/* 6. GOVERNANCE: MINUTES, CALENDAR, CONSTITUTION */}
           {activeTab === 'utawala' && (
             <div className="space-y-6">
-              <CloudBanner />
+              {cloudBanner}
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
                 {/* Minutes */}

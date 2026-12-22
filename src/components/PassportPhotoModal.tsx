@@ -229,6 +229,7 @@ export function PassportPhotoModal({
   };
 
   const handleZoomChange = (nextZoom: number) => {
+    if (!imgSize.w || !imgSize.h) return;
     const clampedZoom = Math.max(1, Math.min(3, Number(nextZoom.toFixed(2))));
     setZoom(clampedZoom);
     setOffset((prev) =>
@@ -237,6 +238,7 @@ export function PassportPhotoModal({
   };
 
   const handleRotate = () => {
+    if (!imgSize.w || !imgSize.h) return;
     const nextRot = (rotation + 90) % 360;
     setRotation(nextRot);
     const autoY = computeAutoOffsetY(imgSize.w, imgSize.h, nextRot, zoom);
@@ -244,6 +246,7 @@ export function PassportPhotoModal({
   };
 
   const handleReset = () => {
+    if (!imgSize.w || !imgSize.h) return;
     setZoom(1);
     setRotation(0);
     const autoY = computeAutoOffsetY(imgSize.w, imgSize.h, 0, 1);
@@ -564,9 +567,10 @@ export function PassportPhotoModal({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
+                  disabled={!imgSize.w}
                   onClick={() => handleZoomChange(zoom - 0.15)}
                   aria-label="Punguza ukubwa"
-                  className="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700"
+                  className="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 text-slate-700"
                 >
                   <ZoomOut className="w-4 h-4" />
                 </button>
@@ -575,16 +579,18 @@ export function PassportPhotoModal({
                   min={1}
                   max={3}
                   step={0.05}
+                  disabled={!imgSize.w}
                   value={zoom}
                   onChange={(e) => handleZoomChange(Number(e.target.value))}
                   aria-label="Kuza picha"
-                  className="flex-1 accent-navy-900 cursor-pointer"
+                  className="flex-1 accent-navy-900 cursor-pointer disabled:opacity-40"
                 />
                 <button
                   type="button"
+                  disabled={!imgSize.w}
                   onClick={() => handleZoomChange(zoom + 0.15)}
                   aria-label="Ongeza ukubwa"
-                  className="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700"
+                  className="p-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 text-slate-700"
                 >
                   <ZoomIn className="w-4 h-4" />
                 </button>
@@ -596,16 +602,18 @@ export function PassportPhotoModal({
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
+                  disabled={!imgSize.w}
                   onClick={handleRotate}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 text-slate-800 text-xs font-semibold transition-colors"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                   Zungusha 90°
                 </button>
                 <button
                   type="button"
+                  disabled={!imgSize.w}
                   onClick={handleReset}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-40 text-slate-800 text-xs font-semibold transition-colors"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                   Weka Katikati

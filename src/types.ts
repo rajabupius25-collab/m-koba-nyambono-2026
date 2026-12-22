@@ -17,6 +17,8 @@ export interface Member {
   pin: string;
   passport: string;
   isLeader: boolean;
+  phone?: string;
+  email?: string;
 }
 
 export interface MemberStats {
@@ -40,6 +42,11 @@ export interface TransactionRecord {
   by: string;
   type: PaymentType;
   month?: MonthKey;
+  senderPhone?: string;
+  groupName?: string;
+  txDateTime?: string;
+  txKey?: string;
+  smsHash?: string;
 }
 
 export type AnnouncementCategory = 'Taarifa' | 'Kikao' | 'Malipo' | 'Dharura';

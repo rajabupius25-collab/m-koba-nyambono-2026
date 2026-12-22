@@ -9,7 +9,14 @@ import {
   MONTH_SHORT,
   MONTHS,
 } from '../data/store';
-import { isValidPinFormat, sanitizeImageSrc } from '../lib/security';
+import {
+  isValidEmailFormat,
+  isValidPhoneFormat,
+  isValidPinFormat,
+  sanitizeEmail,
+  sanitizeImageSrc,
+  sanitizePhone,
+} from '../lib/security';
 import { MAX_RAW_PASSPORT_BYTES, PassportPhotoModal } from './PassportPhotoModal';
 import { PasswordInput } from './PasswordInput';
 import type {
@@ -28,6 +35,9 @@ interface EditMemberModalProps {
 
 export function EditMemberModal({ member, onSave, onClose }: EditMemberModalProps) {
   const [name, setName] = useState(member.name);
+  const [phone, setPhone] = useState(member.phone || '');
+  const [email, setEmail] = useState(member.email || '');
+  const [contactError, setContactError] = useState('');
   const [kingilio, setKingilio] = useState(String(member.kingilio || 0));
   const [chukuliwa, setChukuliwa] = useState(String(member.chukuliwa || 0));
   const [rejeshwa, setRejeshwa] = useState(String(member.rejeshwa || 0));
@@ -75,6 +85,8 @@ export function EditMemberModal({ member, onSave, onClose }: EditMemberModalProp
     MONTHS.forEach((k) => {
       numericMonths[k] = Math.max(0, Number(months[k] || 0));
     });
+    const cleanPhone = sanitizePhone(phone);
+    const cleanEmail = sanitizeEmail(email);
     return {
       ...member,
       name: name.trim() || member.name,
@@ -84,6 +96,8 @@ export function EditMemberModal({ member, onSave, onClose }: EditMemberModalProp
       faini: Math.max(0, Number(faini || 0)),
       passport: sanitizeImageSrc(passport),
       months: numericMonths,
+      phone: cleanPhone || undefined,
+      email: cleanEmail || undefined,
     };
   };
 
@@ -92,6 +106,15 @@ export function EditMemberModal({ member, onSave, onClose }: EditMemberModalProp
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    if (!isValidPhoneFormat(phone)) {
+      setContactError('Namba ya simu si sahihi (mfano: 0712345678 au +255712345678).');
+      return;
+    }
+    if (!isValidEmailFormat(email)) {
+      setContactError('Barua pepe (Email) si sahihi.');
+      return;
+    }
+    setContactError('');
     onSave(buildCandidate());
     onClose();
   };
@@ -218,6 +241,36 @@ export function EditMemberModal({ member, onSave, onClose }: EditMemberModalProp
                 className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Namba ya Simu (SMS)
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Mf: 0712345678"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Barua Pepe (Email)
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Mf: jina@gmail.com"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+              />
+            </div>
+            {contactError && (
+              <p className="sm:col-span-2 text-xs text-rose-700 font-medium">{contactError}</p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -375,6 +428,14 @@ export function EditTransactionModal({
   );
   const [ref, setRef] = useState(tx.ref === '—' ? '' : tx.ref);
   const [notes, setNotes] = useState(tx.notes || '');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -545,6 +606,8 @@ export function EditTransactionModal({
 export interface NewMemberPayload {
   id: string;
   name: string;
+  phone: string;
+  email: string;
   kingilio: number;
   pin: string;
   m8Paid: number;
@@ -561,12 +624,22 @@ interface AddMemberModalProps {
 export function AddMemberModal({ existingMembers, onAdd, onClose }: AddMemberModalProps) {
   const [id, setId] = useState(() => generateNextMemberId(existingMembers));
   const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [kingilio, setKingilio] = useState('10000');
   const [m8Paid, setM8Paid] = useState('0');
   const [pin, setPin] = useState('1234');
   const [isLeader, setIsLeader] = useState(false);
   const [leaderPin, setLeaderPin] = useState('2026');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -595,11 +668,21 @@ export function AddMemberModal({ existingMembers, onAdd, onClose }: AddMemberMod
       setError('PIN ya kiongozi iwe na tarakimu 4 hadi 8 pekee.');
       return;
     }
+    if (!isValidPhoneFormat(phone)) {
+      setError('Namba ya simu si sahihi (mfano: 0712345678).');
+      return;
+    }
+    if (!isValidEmailFormat(email)) {
+      setError('Barua pepe (Email) si sahihi.');
+      return;
+    }
 
     setError('');
     const ok = onAdd({
       id: cleanedId,
       name: cleanedName,
+      phone: sanitizePhone(phone),
+      email: sanitizeEmail(email),
       kingilio: Math.max(0, Number(kingilio || 0)),
       m8Paid: Math.max(0, Number(m8Paid || 0)),
       pin: cleanedPin,
@@ -668,6 +751,33 @@ export function AddMemberModal({ existingMembers, onAdd, onClose }: AddMemberMod
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Mf: Amina Juma"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Namba ya Simu (SMS · Hiari)
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Mf: 0712345678"
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-navy-900/20"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Barua Pepe (Email · Hiari)
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Mf: jina@gmail.com"
                 className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-navy-900/20"
               />
             </div>

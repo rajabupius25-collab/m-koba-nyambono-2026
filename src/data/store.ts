@@ -222,6 +222,46 @@ export function shortDateSw(): string {
   return `${d.getDate()} ${ms[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+export const APP_PUBLIC_URL =
+  'https://ais-pre-p376flaio6dkwjjcgbtzuv-780128221094.europe-west2.run.app';
+
+export function getAppLink(): string {
+  if (typeof window !== 'undefined') {
+    const origin = window.location.origin;
+    if (
+      origin.startsWith('https://') &&
+      !origin.includes('localhost') &&
+      !origin.includes('ais-dev-')
+    ) {
+      return origin;
+    }
+  }
+  return APP_PUBLIC_URL;
+}
+
+export function formatSmsNumber(phone: string): string {
+  const digits = phone.replace(/[\s\-()]/g, '').trim();
+  if (!digits) return '';
+  if (digits.startsWith('+')) return digits;
+  if (digits.startsWith('0') && digits.length === 10) {
+    return '+255' + digits.slice(1);
+  }
+  if (digits.startsWith('255') && digits.length === 12) {
+    return '+' + digits;
+  }
+  return digits;
+}
+
+export function buildSmsLink(phone: string, text: string): string {
+  // Keep '+' and digits unencoded so mobile SMS apps reliably populate the recipient field
+  const num = formatSmsNumber(phone).replace(/[^+0-9]/g, '');
+  return `sms:${num}?body=${encodeURIComponent(text)}`;
+}
+
+export function buildMailtoLink(email: string, subject: string, body: string): string {
+  return `mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export function buildWhatsAppLink(text: string): string {
   return 'https://wa.me/?text=' + encodeURIComponent(text);
 }
@@ -321,10 +361,12 @@ export function getOverdueSummary(
     u.paid > 0 ? `${u.label} (baki ${fmtTSh(u.owed)})` : `${u.label} (${fmtTSh(u.owed)})`
   );
 
+  const appLink = getAppLink();
+
   const reminderMessage =
     unpaidMonths.length > 0
-      ? `Habari ${member.name} (${member.id}),\n\nHiki ni kikumbusho cha kirafiki kutoka uongozi wa M-KOBA Nyambono (NYASECO) 2026/2027.\n\nUmepitisha muda wa mchango kwa miezi ifuatayo:\n• ${monthNames.join('\n• ')}\n\nJumla ya kiasi unachotakiwa kulipa sasa: ${fmtTSh(totalOwed)}.\n\nTafadhali wasilisha mchango wako mapema ili kuendelea na mwenendo mzuri wa kikundi. Asante sana!`
-      : `Habari ${member.name} (${member.id}), hongera kwa kukamilisha michango yako yote hadi ${MONTH_LABEL[upToMonth]}.`;
+      ? `Habari ${member.name} (${member.id}),\n\nHiki ni kikumbusho cha kirafiki kutoka uongozi wa M-KOBA Nyambono (NYASECO) 2026/2027.\n\nUmepitisha muda wa mchango kwa miezi ifuatayo:\n• ${monthNames.join('\n• ')}\n\nJumla ya kiasi unachotakiwa kulipa sasa: ${fmtTSh(totalOwed)}.\n\nTafadhali wasilisha mchango wako mapema ili kuendelea na mwenendo mzuri wa kikundi.\n\nFungua akaunti yako moja kwa moja:\n${appLink}\n\nAsante sana!`
+      : `Habari ${member.name} (${member.id}), hongera kwa kukamilisha michango yako yote hadi ${MONTH_LABEL[upToMonth]}.\n\nFungua mfumo:\n${appLink}`;
 
   return {
     upToMonth,
@@ -332,4 +374,12 @@ export function getOverdueSummary(
     totalOwed,
     reminderMessage,
   };
+}
+
+export function buildAnnouncementNotificationText(
+  title: string,
+  category: string,
+  body: string
+): string {
+  return `M-KOBA NYAMBONO (NYASECO) | ${category}\n\n${title}\n\n${body}\n\nBofya hapa kuingia kwenye mfumo moja kwa moja:\n${getAppLink()}`;
 }

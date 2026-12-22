@@ -86,6 +86,8 @@ export function AnnouncementsBoard({
         pinned: editPinned,
       });
       setEditingId(null);
+    } catch {
+      // Error feedback is handled by the parent action
     } finally {
       setSaving(false);
     }

@@ -1,9 +1,12 @@
 import { useEffect } from 'react';
-import { Printer, Share2, X } from 'lucide-react';
+import { Download, Mail, Phone, Printer, Share2, X } from 'lucide-react';
 import {
+  buildMailtoLink,
+  buildSmsLink,
   buildWhatsAppLink,
   calcMemberStats,
   fmtTSh,
+  getAppLink,
   MONTH_LABEL,
 } from '../data/store';
 import { sanitizeImageSrc } from '../lib/security';
@@ -43,6 +46,14 @@ export function ReceiptModal({ doc, logo, members, onClose }: ReceiptModalProps)
               {doc.member.name} ({doc.member.id})
             </dd>
           </div>
+          {(doc.tx.senderPhone || doc.member.phone) && (
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-slate-500">Namba ya Simu</dt>
+              <dd className="font-mono text-xs text-slate-800 text-right">
+                {doc.tx.senderPhone || doc.member.phone}
+              </dd>
+            </div>
+          )}
           <div className="py-2.5 flex justify-between gap-4">
             <dt className="text-slate-500">Aina ya Malipo</dt>
             <dd className="font-medium text-slate-800 text-right">{doc.tx.label}</dd>
@@ -53,6 +64,12 @@ export function ReceiptModal({ doc, logo, members, onClose }: ReceiptModalProps)
               {fmtTSh(doc.tx.amount)}
             </dd>
           </div>
+          {doc.tx.groupName && (
+            <div className="py-2.5 flex justify-between gap-4">
+              <dt className="text-slate-500">Kikundi / Akaunti</dt>
+              <dd className="font-medium text-slate-800 text-right">{doc.tx.groupName}</dd>
+            </div>
+          )}
           <div className="py-2.5 flex justify-between gap-4">
             <dt className="text-slate-500">Njia ya Malipo</dt>
             <dd className="font-medium text-slate-800 text-right">{doc.tx.method}</dd>
@@ -62,8 +79,10 @@ export function ReceiptModal({ doc, logo, members, onClose }: ReceiptModalProps)
             <dd className="font-mono text-xs text-slate-800 text-right">{doc.tx.ref}</dd>
           </div>
           <div className="py-2.5 flex justify-between gap-4">
-            <dt className="text-slate-500">Tarehe</dt>
-            <dd className="text-slate-800 text-right">{doc.tx.dateText}</dd>
+            <dt className="text-slate-500">Tarehe &amp; Muda</dt>
+            <dd className="font-mono text-xs text-slate-800 text-right">
+              {doc.tx.txDateTime || doc.tx.dateText}
+            </dd>
           </div>
           <div className="py-2.5 flex justify-between gap-4">
             <dt className="text-slate-500">Aliyerekodi</dt>
@@ -255,16 +274,126 @@ export function ReceiptModal({ doc, logo, members, onClose }: ReceiptModalProps)
         </div>
 
         <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2 no-print">
-          {doc.waText && (
-            <a
-              href={buildWhatsAppLink(doc.waText)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+          {doc.waText && (() => {
+            const shareText = doc.waText.includes('http')
+              ? doc.waText
+              : `${doc.waText}\n\nFungua mfumo:\n${getAppLink()}`;
+            return (
+              <>
+                {doc.member?.phone && (
+                  <a
+                    href={buildSmsLink(doc.member.phone, shareText)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-200/80 hover:bg-navy-900 hover:text-white text-navy-900 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    SMS
+                  </a>
+                )}
+                {doc.member?.email && (
+                  <a
+                    href={buildMailtoLink(doc.member.email, doc.title, shareText)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-200/80 hover:bg-navy-900 hover:text-white text-navy-900 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    Email
+                  </a>
+                )}
+                <a
+                  href={buildWhatsAppLink(shareText)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Tuma WhatsApp
+                </a>
+              </>
+            );
+          })()}
+          {doc.kind === 'tx-receipt' && doc.tx && doc.member && (
+            <button
+              type="button"
+              onClick={() => {
+                const tx = doc.tx!;
+                const m = doc.member!;
+                const st = calcMemberStats(m);
+                const rows: Array<[string, string]> = [
+                  ['Mwanachama', `${m.name} (${m.id})`],
+                  ...(tx.senderPhone || m.phone
+                    ? [['Namba ya Simu', tx.senderPhone || m.phone || ''] as [string, string]]
+                    : []),
+                  ['Malipo', tx.label],
+                  ['Kiasi', fmtTSh(tx.amount)],
+                  ...(tx.groupName ? [['Kikundi', tx.groupName] as [string, string]] : []),
+                  ['Njia', tx.method],
+                  ...(tx.ref && tx.ref !== '—' ? [['Ref', tx.ref] as [string, string]] : []),
+                  ['Tarehe & Muda', tx.txDateTime || tx.dateText],
+                  ['Aliyerekodi', tx.by],
+                  ['Baki ya Deni Lote', fmtTSh(st.totalDebt)],
+                ];
+                const canvas = document.createElement('canvas');
+                const w = 720;
+                const rowH = 44;
+                const h = 230 + rows.length * rowH;
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, w, h);
+
+                ctx.fillStyle = '#0f2744';
+                ctx.fillRect(0, 0, w, 108);
+                ctx.fillStyle = '#eab308';
+                ctx.fillRect(0, 108, w, 5);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 26px sans-serif';
+                ctx.fillText('RISITI RASMI YA MUAMALA', 36, 52);
+                ctx.fillStyle = '#cbd5e1';
+                ctx.font = '15px sans-serif';
+                ctx.fillText('M-KOBA Nyambono (NYASECO) · Mzunguko 2026/2027', 36, 82);
+
+                let y = 156;
+                rows.forEach(([label, val], idx) => {
+                  if (idx > 0) {
+                    ctx.strokeStyle = '#e2e8f0';
+                    ctx.beginPath();
+                    ctx.moveTo(36, y - 28);
+                    ctx.lineTo(w - 36, y - 28);
+                    ctx.stroke();
+                  }
+                  ctx.fillStyle = '#64748b';
+                  ctx.font = '15px sans-serif';
+                  ctx.fillText(label, 36, y);
+
+                  ctx.fillStyle =
+                    label === 'Kiasi'
+                      ? '#047857'
+                      : label === 'Baki ya Deni Lote'
+                        ? '#be123c'
+                        : '#0f172a';
+                  ctx.font = 'bold 16px sans-serif';
+                  const textW = ctx.measureText(val).width;
+                  ctx.fillText(val, Math.max(220, w - 36 - textW), y);
+                  y += rowH;
+                });
+
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '12px sans-serif';
+                ctx.fillText(`Imetolewa: ${timestamp} · NYASECO M-KOBA`, 36, h - 28);
+
+                const link = document.createElement('a');
+                link.download = `risiti_${m.id}_${tx.id}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-bold transition-colors whitespace-nowrap"
             >
-              <Share2 className="w-3.5 h-3.5" />
-              Tuma WhatsApp
-            </a>
+              <Download className="w-3.5 h-3.5" />
+              Pakua Picha
+            </button>
           )}
           <button
             type="button"
